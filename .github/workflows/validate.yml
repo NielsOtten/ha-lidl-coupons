@@ -1,12 +1,32 @@
 name: Validate
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1" # weekly, to notice changes in Home Assistant early
 permissions:
   contents: read
 jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      # Ask for the newest version by name, so this fails loudly (instead of quietly
+      # testing an old Home Assistant) once a newer Python is needed.
+      - run: |
+          latest=$(curl -fsS https://pypi.org/pypi/pytest-homeassistant-custom-component/json | jq -r .info.version)
+          pip install -q "pytest-homeassistant-custom-component==$latest"
+          constraints=$(python -c "import homeassistant, pathlib; print(pathlib.Path(homeassistant.__file__).parent / 'package_constraints.txt')")
+          pip install -q "$(grep '^habluetooth==' "$constraints")"
+      - run: python -m pytest -q
   hassfest:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: home-assistant/actions/hassfest@master
   hacs:
     runs-on: ubuntu-latest

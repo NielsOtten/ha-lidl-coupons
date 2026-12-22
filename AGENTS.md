@@ -45,4 +45,5 @@ uv pip install --python .venv/bin/python "$(grep -h '^habluetooth==' .venv/lib/p
 .venv/bin/python -m pytest -q
 ```
 
-GitHub runs hassfest and the HACS check on every push. For a release, raise `version` in `manifest.json`.
+GitHub runs the tests, hassfest and the HACS check on every push and every week, always with the newest Home
+Assistant test package. Low maintenance is a goal: there are no dependencies, so no Renovate or Dependabot. For a release, raise `version` in `manifest.json`.
