@@ -16,5 +16,5 @@
     "pyqrcode>=1.2.1"
   ],
   "single_config_entry": true,
-  "version": "0.8.0b1"
+  "version": "0.8.0"
 }

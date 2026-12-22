@@ -58,6 +58,8 @@ receipts. Unofficial. Only the Netherlands is tested; other countries are experi
   store in each of the 30 countries (2026-12-22).
 - In the browser Ardia the bookmark cannot be dragged, but it works when its link is pasted into a new bookmark
   (confirmed with a real sign-in, 2026-12-22).
+- The card (`profile.lidlplus.com`) and turning a coupon off (`DELETE`) work with the minimal scope (confirmed on a real
+  account, 2026-12-22). The QR code is only the card number; the app may add a part for paying or e-tickets.
 - Entries made before 0.2.0 have no country; they mean NL.
 
 ## Tests

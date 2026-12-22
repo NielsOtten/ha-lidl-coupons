@@ -67,7 +67,7 @@ The address works once. Do not share it: response headers can also contain your 
 | **Fetch leaflets** | Switch, off by default |
 | **Leaflets** | How many there are, with dates and a link to each |
 | **Fetch Lidl Plus card** | Switch, off by default |
-| **Lidl Plus card** | Your card as a QR code, to scan at the checkout |
+| **Lidl Plus card** | Your card as a QR code, to scan at the checkout. Not tried at a real checkout yet |
 | **Reward** and **Exchange points for the reward** | Only if you allow it, see below |
 
 A coupon that you turn off here stays off, also when coupons are activated automatically, until you tick it again.
