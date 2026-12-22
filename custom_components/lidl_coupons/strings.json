@@ -17,7 +17,8 @@
         }
       },
       "bookmark": {
-        "title": "How do you want to connect?"
+        "title": "Connect with a bookmark",
+        "description": "A page with three short steps opens in a new tab. No new tab? {link}Open the page yourself{end}.\n\nKeep this window open. It continues by itself when you are done."
       },
       "login": {
         "title": "Lidl Plus",

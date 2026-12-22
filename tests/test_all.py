@@ -1,7 +1,7 @@
 """Tests against a fake Lidl; nothing leaves the machine."""
 
 import asyncio
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -17,6 +17,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.http import current_request
 from homeassistant.setup import async_setup_component
 
 LIST = f"{api.COUPONS_URL}/v4/promotionslist"
@@ -342,6 +343,19 @@ async def test_bookmark(hass, aioclient_mock, hass_client_no_auth):
     await hass.async_block_till_done()
     assert done["type"] == "create_entry"
     assert done["data"]["refresh_token"] == "new"
+
+
+async def test_bookmark_page_has_a_full_address(hass):
+    """The frontend refuses to open anything else."""
+    assert await async_setup_component(hass, "http", {})
+    request = Mock(headers={"HA-Frontend-Base": "http://ha.local:8123"})
+    token = current_request.set(request)
+    try:
+        step = await start(hass, method="bookmark")
+    finally:
+        current_request.reset(token)
+    assert step["url"].startswith("http://ha.local:8123/api/lidl_coupons/connect?state=")
+    assert step["url"] in step["description_placeholders"]["link"]
 
 
 async def test_bookmark_expires_with_the_flow(hass, hass_client_no_auth):

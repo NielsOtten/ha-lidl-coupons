@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from html import escape
 from typing import Any
 
 import voluptuous as vol
@@ -71,9 +72,16 @@ class LidlConfigFlow(ConfigFlow, domain=DOMAIN):
             self._code = user_input["code"]
             return self.async_external_step_done(next_step_id="finish")
         self._login = Login(self._country, self._language)
+        url = async_wait_for(self.hass, self.flow_id, self._login)
         return self.async_external_step(
             step_id="bookmark",
-            url=async_wait_for(self.hass, self.flow_id, self._login),
+            url=url,
+            # The browser may block the new tab, so the dialog has a link too. Without a
+            # target the frontend would treat the link as one of its own pages.
+            description_placeholders={
+                "link": f'<a href="{escape(url)}" target="_blank">',
+                "end": "</a>",
+            },
         )
 
     async def async_step_finish(

@@ -13,9 +13,11 @@ from typing import Any
 
 from aiohttp import web
 
+from homeassistant.components import http
 from homeassistant.components.http import KEY_HASS, HomeAssistantView
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import UnknownFlow
+from homeassistant.helpers.config_entry_oauth2_flow import HEADER_FRONTEND_BASE
 
 from .api import Login
 from .const import DOMAIN
@@ -94,7 +96,10 @@ def async_wait_for(hass: HomeAssistant, flow_id: str, login: Login) -> str:
         hass.http.register_view(ConnectView())
         hass.http.register_view(CallbackView())
     _logins(hass)[login.state] = (flow_id, login)
-    return f"{CONNECT_PATH}?state={login.state}"
+    # The frontend only opens a full address, and tells which one the browser uses.
+    request = http.current_request.get()
+    base = request.headers.get(HEADER_FRONTEND_BASE, "") if request else ""
+    return f"{base}{CONNECT_PATH}?state={login.state}"
 
 
 @callback
