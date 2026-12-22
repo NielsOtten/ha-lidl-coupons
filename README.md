@@ -82,6 +82,24 @@ exchanged if the price changed. The integration never exchanges points by itself
 
 This part was built from public descriptions of the app and has not been confirmed with a real exchange yet.
 
+### See the offers on your dashboard
+
+The sensors hold the full lists. To see the offers with pictures, add a **Markdown** card to a dashboard, choose *Show code
+editor* and paste this. Nothing else has to be installed.
+
+```yaml
+type: markdown
+title: Lidl
+content: |
+  | | | |
+  | --- | --- | --- |
+  {% for o in state_attr('sensor.lidl_coupons_offers', 'offers') | default([], true) | sort(attribute='until') -%}
+  | <img src="{{ o.image }}" width="70"> | **{{ o.name }}**<br>{{ o.discount or '' }} | {{ o.price | default('', true) | replace('*', '') }} {{ o.unit or '' }}<br>until {{ (o.until | as_datetime | as_local).strftime('%d-%m') }} |
+  {% endfor %}
+```
+
+Use the name of your own offers sensor in the third line of the content.
+
 ## Automatic, or your own automation
 
 **One click:** leave *Activate automatically* on. There is nothing else to set up.
