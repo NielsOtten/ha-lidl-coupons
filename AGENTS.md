@@ -14,6 +14,7 @@ receipts. Unofficial. Only the Netherlands is tested; other countries are experi
 - **Receipts stay opt-in**, and payment details, barcodes and addresses are not kept.
 - **Be gentle with Lidl:** stop on 401, 403 and 429, and keep the pause between activations.
 - When unsure whether a coupon can be activated, leave it alone.
+- Everything works with one click and is also usable in the user's own automations (switches, button, sensors).
 - No extra Python requirements without a good reason.
 
 ## Files in `custom_components/lidl_coupons/`

@@ -43,6 +43,28 @@ Articles on a receipt are only shown if they add up to the total.
 
 If Lidl changes something and coupons or receipts stop working for a day, Home Assistant shows a repair message.
 
+## Automatic, or your own automation
+
+**One click:** leave *Activate automatically* on. There is nothing else to set up.
+
+**Your own automation:** turn that switch off and press the button when you like, for example when you arrive at the
+store:
+
+```yaml
+triggers:
+  - trigger: zone
+    entity_id: person.you
+    zone: zone.lidl
+    event: enter
+actions:
+  - action: button.press
+    target:
+      entity_id: button.lidl_coupons_activate_coupons
+```
+
+Entity names follow the language of your Home Assistant, so pick yours from the list. You can also use the sensors as a
+trigger, for example to get a message when there are new coupons or a new receipt.
+
 ## Privacy
 
 - Home Assistant gets a one-time code, never your username or password.
