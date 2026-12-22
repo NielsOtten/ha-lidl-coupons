@@ -23,7 +23,8 @@ receipts. Unofficial. Only the Netherlands is tested; other countries are experi
 - Everything works with one click and is also usable in the user's own automations (switches, button, sensors).
 - **The card number is only in the picture**: never in a state, attribute, log or diagnostics.
 - What the user turned off (`kept_off`) stays off, also with the button and after a restart.
-- No extra Python requirements without a good reason. `PyQRCode` must be the version that Home Assistant itself uses.
+- No extra Python requirements without a good reason. `pyqrcode` is one that
+  Home Assistant itself uses; only give a minimum version.
 
 ## Files in `custom_components/lidl_coupons/`
 
@@ -65,7 +66,7 @@ Nothing in the tests contacts Lidl. Python 3.14 is needed.
 
 ```sh
 uv venv --python 3.14 .venv
-uv pip install --python .venv/bin/python 'pytest-homeassistant[bluetooth]'
+uv pip install --python .venv/bin/python 'pytest-homeassistant[bluetooth]' pyqrcode
 .venv/bin/python -m pytest -q
 ```
 
