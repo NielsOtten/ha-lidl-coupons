@@ -49,8 +49,13 @@ def lidl(mock, coupons, post_status=200):
         mock.post(f"{api.COUPONS_URL}/v2/promotions/{c['id']}/activation", status=post_status)
 
 
+def calls(mock, part):
+    """Return the requests whose address contains this."""
+    return [c for c in mock.mock_calls if part in str(c[1])]
+
+
 def activations(mock):
-    return [str(c[1]) for c in mock.mock_calls if str(c[1]).endswith("/activation")]
+    return calls(mock, "/activation")
 
 
 async def setup(hass, **options):
@@ -92,9 +97,9 @@ async def test_activates_and_saves_new_token(hass, aioclient_mock):
     assert entry.data["refresh_token"] == "new"
     assert len(activations(aioclient_mock)) == 2
     assert hass.states.get("sensor.lidl_coupons_active_coupons").state == "1"
-    lists = [c for c in aioclient_mock.mock_calls if str(c[1]) == LIST]
+    lists = calls(aioclient_mock, LIST)
     assert lists[0][3]["Segment-Ids"] == "s1,s2"
-    assert len([c for c in aioclient_mock.mock_calls if str(c[1]) == api.TOKEN_URL]) == 1
+    assert len(calls(aioclient_mock, api.TOKEN_URL)) == 1
 
 
 async def test_automatic_off_and_button(hass, aioclient_mock):
@@ -210,7 +215,7 @@ def ticket(id_, date, total=3.46, savings=0.6):
 async def test_receipts_are_off_by_default(hass, aioclient_mock):
     lidl(aioclient_mock, [])
     await setup(hass)
-    assert not [c for c in aioclient_mock.mock_calls if "tickets" in str(c[1])]
+    assert not calls(aioclient_mock, "tickets")
     assert hass.states.get("sensor.lidl_coupons_last_receipt").state == "unavailable"
     assert hass.states.get("switch.lidl_coupons_fetch_receipts").state == "off"
 
@@ -239,7 +244,7 @@ async def test_receipts(hass, aioclient_mock, freezer):
     assert float(hass.states.get("sensor.lidl_coupons_lidl_plus_savings_this_month").state) == 0.6
     # An unchanged receipt is not downloaded again.
     await entry.runtime_data.async_refresh()
-    assert len([c for c in aioclient_mock.mock_calls if str(c[1]).endswith("/new")]) == 1
+    assert len(calls(aioclient_mock, "/new")) == 1
     await hass.services.async_call(
         "switch", "turn_off", {"entity_id": "switch.lidl_coupons_fetch_receipts"}, blocking=True)
     assert hass.states.get("sensor.lidl_coupons_last_receipt").state == "unavailable"
@@ -286,7 +291,7 @@ async def test_other_country(hass, aioclient_mock):
         form["flow_id"], {"callback_url": callback(form)})
     await hass.async_block_till_done()
     assert done["data"]["country"] == "BE"
-    sent = [c for c in aioclient_mock.mock_calls if str(c[1]) == LIST][0][3]
+    sent = calls(aioclient_mock, LIST)[0][3]
     assert sent["Country"] == "BE" and sent["Accept-Language"] == "fr"
 
 
@@ -392,7 +397,7 @@ SELECT, EXCHANGE_BUTTON = "select.lidl_coupons_reward", "button.lidl_coupons_exc
 
 
 def exchanges(mock):
-    return [str(c[1]) for c in mock.mock_calls if str(c[1]).startswith(EXCHANGE)]
+    return calls(mock, EXCHANGE)
 
 
 async def choose(hass, option="Prei (40)"):
@@ -407,7 +412,7 @@ async def press(hass):
 async def test_points_are_off_by_default(hass, aioclient_mock):
     lidl(aioclient_mock, [])
     await setup(hass)
-    assert not [c for c in aioclient_mock.mock_calls if "mypoints" in str(c[1])]
+    assert not calls(aioclient_mock, "mypoints")
     assert hass.states.get("sensor.lidl_coupons_points").state == "unavailable"
 
 
@@ -503,17 +508,13 @@ def offers(mock, store="NL0001", items=None):
         offer("Wijn", priceBox={"largePartString": "vanaf 2,10"}), offer("Kaas", priceBox=None)]})
 
 
-def offer_calls(mock):
-    return [c for c in mock.mock_calls if str(c[1]).startswith(api.OFFERS_URL)]
-
-
 OFFERS = "sensor.lidl_coupons_offers"
 
 
 async def test_offers_are_off_by_default(hass, aioclient_mock):
     lidl(aioclient_mock, [])
     await setup(hass)
-    assert not offer_calls(aioclient_mock)
+    assert not calls(aioclient_mock, api.OFFERS_URL)
     assert hass.states.get(OFFERS).state == "unavailable"
 
 
@@ -527,8 +528,8 @@ async def test_offers_without_the_account(hass, aioclient_mock):
     assert found["Koffie"]["price"] == 1.49 and found["Koffie"]["old_price"] == 1.99
     assert found["Koffie"]["unit"] == "€"
     assert found["Wijn"]["price"] == "vanaf 2,10" and found["Kaas"]["price"] is None
-    assert "Authorization" not in offer_calls(aioclient_mock)[0][3]
-    assert not [c for c in aioclient_mock.mock_calls if str(c[1]).startswith(TICKETS)]
+    assert "Authorization" not in calls(aioclient_mock, api.OFFERS_URL)[0][3]
+    assert not calls(aioclient_mock, TICKETS)
 
 
 async def test_offers_of_the_store_on_the_receipt(hass, aioclient_mock):
@@ -591,3 +592,33 @@ async def test_diagnostics_have_nothing_personal(hass, aioclient_mock):
     text = json.dumps(result)
     for private in ("NL0001", "98765", "geheim", "old", "new", "acc"):
         assert private not in text
+
+
+async def test_a_refusal_stops_the_rest(hass, aioclient_mock):
+    lidl(aioclient_mock, [])
+    aioclient_mock.get(f"{TICKETS}?yearOffset=0", status=429)
+    offers(aioclient_mock)
+    await setup(hass, receipts=True, points=True, offers=True, store="NL0001")
+    assert len(calls(aioclient_mock, TICKETS)) == 1
+    assert not calls(aioclient_mock, "mypoints") + calls(aioclient_mock, api.OFFERS_URL)
+
+
+async def test_choice_ends_when_the_reward_is_gone(hass, aioclient_mock):
+    lidl(aioclient_mock, [])
+    points(aioclient_mock, PAGES)
+    entry = await setup(hass, points=True)
+    await choose(hass)
+    assert hass.states.get(EXCHANGE_BUTTON).state != "unavailable"
+    aioclient_mock.clear_requests()
+    lidl(aioclient_mock, [])
+    points(aioclient_mock, [[]])
+    await entry.runtime_data.async_refresh()
+    assert hass.states.get(EXCHANGE_BUTTON).state == "unavailable"
+
+
+async def test_coupons_show_until_when(hass, aioclient_mock):
+    lidl(aioclient_mock, [coupon("b", isActivated=True)])
+    await setup(hass)
+    assert hass.states.get("sensor.lidl_coupons_active_coupons").attributes["coupons"] == [
+        {"name": "Coupon b", "until": "2099-01-01T00:00:00Z"}]
+    assert len(calls(aioclient_mock, SEG)) == 1

@@ -30,33 +30,29 @@ def _price(box: dict[str, Any], part: str) -> float | str | None:
     return number if number is not None else box.get(f"{part}PartString")
 
 
+def _read_offer(offer: dict[str, Any]) -> dict[str, Any]:
+    box = offer.get("priceBox") or {}
+    start, end = offer["startValidityDateUTC"], offer["endValidityDateUTC"]
+    # An unknown date must show up as a problem while reading, not later.
+    if not all(datetime.fromisoformat(moment).tzinfo for moment in (start, end)):
+        raise ValueError("date without a time zone")
+    return {
+        "name": offer["title"],
+        "brand": offer.get("brand"),
+        "price": _price(box, "large"),
+        "unit": box.get("priceSymbol"),  # can be "€", but also "€/kg"
+        "old_price": _price(box, "small"),
+        "discount": box.get("discountMessage"),
+        "from": start,
+        "until": end,
+        "image": offer.get("imageUrl"),
+    }
+
+
 def read_offers(store: str, answer: dict[str, Any]) -> Offers:
     """Turn the answer of Lidl into offers."""
-    boxes = [offer.get("priceBox") or {} for offer in answer["offers"]]
-    items = [
-        {
-            "name": offer["title"],
-            "brand": offer.get("brand"),
-            "price": _price(box, "large"),
-            "unit": box.get("priceSymbol"),  # can be "€", but also "€/kg"
-            "old_price": _price(box, "small"),
-            "discount": box.get("discountMessage"),
-            "from": offer["startValidityDateUTC"],
-            "until": offer["endValidityDateUTC"],
-            "image": offer.get("imageUrl"),
-        }
-        for offer, box in zip(answer["offers"], boxes, strict=True)
-    ]
-    for item in items:  # an unknown date must show up as a problem while reading
-        if not (
-            datetime.fromisoformat(item["from"]).tzinfo
-            and datetime.fromisoformat(item["until"]).tzinfo
-        ):
-            raise ValueError("date without a time zone")
-    return Offers(
-        store=store,
-        items=sorted(items, key=lambda item: (item["from"], item["name"])),
-    )
+    items = [_read_offer(offer) for offer in answer["offers"]]
+    return Offers(store, sorted(items, key=lambda item: (item["from"], item["name"])))
 
 
 def store_label(store: dict[str, Any]) -> str:

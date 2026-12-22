@@ -26,7 +26,7 @@ from homeassistant.helpers.selector import (
     SelectSelectorMode,
 )
 
-from .api import LidlClient, LidlError, Login
+from .api import SHAPE_ERRORS, LidlClient, LidlError, Login
 from .const import (
     CONF_CALLBACK,
     CONF_REFRESH_TOKEN,
@@ -35,6 +35,7 @@ from .const import (
     DEFAULT_COUNTRY,
     DOMAIN,
     language_for,
+    locale_of,
 )
 from .offers import store_label
 from .web import async_forget, async_wait_for
@@ -159,8 +160,7 @@ class LidlConfigFlow(ConfigFlow, domain=DOMAIN):
         self, entry_data: Mapping[str, Any]
     ) -> ConfigFlowResult:
         """Sign in again when Lidl no longer accepts the token."""
-        self._country = entry_data.get(CONF_COUNTRY, DEFAULT_COUNTRY)
-        self._language = entry_data.get(CONF_LANGUAGE, COUNTRIES[self._country][0])
+        self._country, self._language = locale_of(entry_data)
         return await self.async_step_method()
 
 
@@ -175,18 +175,15 @@ class LidlOptionsFlow(OptionsFlowWithReload):
             # The switches are stored in the same options.
             options = {k: v for k, v in self.config_entry.options.items() if k != CONF_STORE}
             return self.async_create_entry(data={**options, **user_input})
-        country = self.config_entry.data.get(CONF_COUNTRY, DEFAULT_COUNTRY)
         client = LidlClient(
-            async_get_clientsession(self.hass),
-            country,
-            self.config_entry.data.get(CONF_LANGUAGE, COUNTRIES[country][0]),
+            async_get_clientsession(self.hass), *locale_of(self.config_entry.data)
         )
         try:
             stores = [
                 SelectOptionDict(value=store["storeKey"], label=store_label(store))
                 for store in await client.stores()
             ]
-        except (LidlError, KeyError, TypeError, AttributeError):
+        except (LidlError, *SHAPE_ERRORS):
             return self.async_abort(reason="cannot_connect")
         schema = vol.Schema(
             {

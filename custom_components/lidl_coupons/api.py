@@ -50,6 +50,9 @@ SCOPE = "openid offline_access lpapis"
 
 RETRY_DELAY = 5
 
+# What reading an answer raises when Lidl changed its shape.
+SHAPE_ERRORS = (AttributeError, KeyError, TypeError, ValueError)
+
 
 class LidlError(Exception):
     """Lidl could not be reached or gave an unexpected answer."""
@@ -58,33 +61,35 @@ class LidlError(Exception):
         super().__init__(message)
         self.status = status
 
+    @property
+    def refused(self) -> bool:
+        """Return whether Lidl says no: do not push on."""
+        return self.status in (401, 403, 429)
+
 
 class LidlAuthError(LidlError):
     """The sign-in is no longer valid."""
-
-
-def _b64(raw: bytes) -> str:
-    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 
 
 class Login:
     """One sign-in attempt. The verifier never leaves Home Assistant until the exchange."""
 
     def __init__(self, country: str, language: str) -> None:
-        self.verifier = _b64(secrets.token_bytes(32))
-        self.state = _b64(secrets.token_bytes(16))
+        self.verifier = secrets.token_urlsafe(32)
+        self.state = secrets.token_urlsafe(16)
+        digest = hashlib.sha256(self.verifier.encode()).digest()
         self.url = f"{AUTHORIZE_URL}?" + urlencode(
             {
                 "response_type": "code",
                 "client_id": CLIENT_ID,
                 "redirect_uri": REDIRECT_URI,
                 "scope": SCOPE,
-                "code_challenge": _b64(hashlib.sha256(self.verifier.encode()).digest()),
+                "code_challenge": base64.urlsafe_b64encode(digest).decode().rstrip("="),
                 "code_challenge_method": "S256",
                 "Country": country,
                 "language": f"{language}-{country}",
                 "state": self.state,
-                "nonce": _b64(secrets.token_bytes(16)),
+                "nonce": secrets.token_urlsafe(16),
             }
         )
 
@@ -118,6 +123,7 @@ class LidlClient:
         self._on_refresh_token = on_refresh_token
         self._access_token: str | None = None
         self._expires = 0.0
+        self._segment_ids: list[str] = []
         self._lock = asyncio.Lock()
 
     async def _request(
@@ -166,6 +172,7 @@ class LidlClient:
         if not isinstance(answer, dict) or not answer.get("access_token"):
             raise LidlError("no access token in the answer")
         self._access_token = answer["access_token"]
+        self._segment_ids = []  # read them again now and then
         self._expires = time.monotonic() + int(answer.get("expires_in") or 600) - 60
         if new := answer.get("refresh_token"):
             self.refresh_token = new
@@ -238,7 +245,7 @@ class LidlClient:
         except LidlAuthError:
             raise
         except LidlError as err:
-            if err.status in (401, 403, 429):
+            if err.refused:
                 raise
             return []
         if isinstance(raw, dict):
@@ -257,8 +264,9 @@ class LidlClient:
         return [str(item) for item in ids if item]
 
     async def _segment_header(self) -> dict[str, str]:
-        ids = await self._segments()
-        return {"Segment-Ids": ",".join(ids)} if ids else {}
+        await self._access()  # a new token clears the remembered ids
+        self._segment_ids = self._segment_ids or await self._segments()
+        return {"Segment-Ids": ",".join(self._segment_ids)} if self._segment_ids else {}
 
     async def coupons(self) -> list[dict[str, Any]]:
         """Return all coupons as one flat list."""

@@ -36,7 +36,7 @@ class LidlExchangeButton(LidlEntity, ButtonEntity):
     @property
     def available(self) -> bool:
         """Return whether a reward is chosen."""
-        return super().available and self.coordinator.chosen is not None
+        return super().available and self.coordinator.chosen_reward is not None
 
     async def async_press(self) -> None:
         """Handle the press."""

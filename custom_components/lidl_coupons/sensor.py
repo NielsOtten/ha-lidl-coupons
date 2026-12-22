@@ -1,6 +1,5 @@
 """Sensors for coupons, receipts, points and offers."""
 
-from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
@@ -13,16 +12,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from .coordinator import LidlConfigEntry, LidlCoordinator
-from .entity import LidlEntity
-from .receipts import Receipts
-
-
-RECEIPT_VALUES: dict[str, Callable[[Receipts], float]] = {
-    "last_receipt": lambda receipts: receipts.last_total,
-    "spent_this_month": lambda receipts: receipts.month_spent,
-    "saved_this_month": lambda receipts: receipts.month_saved,
-}
+from .const import CONF_OFFERS, CONF_POINTS, CONF_RECEIPTS
+from .coordinator import LidlConfigEntry
+from .entity import LidlEntity, LidlPartEntity
 
 
 async def async_setup_entry(
@@ -31,18 +23,17 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up the sensors."""
-    async_add_entities(
-        LidlSensor(entry.runtime_data, key) for key in ("active", "available")
-    )
-    async_add_entities(
-        LidlReceiptSensor(entry.runtime_data, key, value)
-        for key, value in RECEIPT_VALUES.items()
-    )
+    coordinator = entry.runtime_data
     async_add_entities(
         [
-            LidlPointsSensor(entry.runtime_data, "points"),
-            LidlRewardsSensor(entry.runtime_data, "rewards"),
-            LidlOffersSensor(entry.runtime_data, "offers"),
+            LidlSensor(coordinator, "active"),
+            LidlSensor(coordinator, "available"),
+            LidlReceiptSensor(coordinator, "last_receipt"),
+            LidlMonthSensor(coordinator, "spent_this_month"),
+            LidlMonthSensor(coordinator, "saved_this_month"),
+            LidlPointsSensor(coordinator, "points"),
+            LidlRewardsSensor(coordinator, "rewards"),
+            LidlOffersSensor(coordinator, "offers"),
         ]
     )
 
@@ -54,7 +45,7 @@ class LidlSensor(LidlEntity, SensorEntity):
     _unrecorded_attributes = frozenset({"coupons"})  # keep names out of the history
 
     @property
-    def _coupons(self) -> list[str]:
+    def _coupons(self) -> list[dict[str, Any]]:
         return getattr(self.coordinator.data, self.translation_key)
 
     @property
@@ -64,136 +55,111 @@ class LidlSensor(LidlEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Return the names."""
+        """Return the names, and until when they are valid."""
         return {"coupons": self._coupons}
 
 
-class LidlReceiptSensor(LidlEntity, SensorEntity):
-    """An amount from the receipts. Unavailable while receipts are off."""
+class LidlReceiptSensor(LidlPartEntity, SensorEntity):
+    """The total of the last receipt, with its articles."""
 
+    _part = CONF_RECEIPTS
     _attr_device_class = SensorDeviceClass.MONETARY
     _attr_suggested_display_precision = 2
     _unrecorded_attributes = frozenset({"date", "store", "discount", "items"})
 
-    def __init__(
-        self,
-        coordinator: LidlCoordinator,
-        key: str,
-        value: Callable[[Receipts], float],
-    ) -> None:
-        super().__init__(coordinator, key)
-        self._value = value
-        if key != "last_receipt":
-            self._attr_state_class = SensorStateClass.TOTAL
-
     @property
-    def available(self) -> bool:
-        """Return whether there are receipts to show."""
-        return super().available and self.coordinator.data.receipts is not None
-
-    @property
-    def native_value(self) -> float | None:
+    def native_value(self) -> float:
         """Return the amount."""
-        receipts = self.coordinator.data.receipts
-        return self._value(receipts) if receipts else None
+        return self.part.last_total
 
     @property
     def native_unit_of_measurement(self) -> str | None:
-        """Return the currency of the receipts."""
-        receipts = self.coordinator.data.receipts
-        return receipts.currency if receipts else None
+        """Return the currency. This is also read while unavailable."""
+        return self.part.currency if self.part else None
 
     @property
-    def last_reset(self) -> datetime | None:
-        """Return the start of the month for the monthly amounts."""
-        if self._attr_translation_key == "last_receipt":
-            return None
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the articles."""
+        return self.part.last
+
+
+class LidlMonthSensor(LidlReceiptSensor):
+    """An amount over this month."""
+
+    _attr_state_class = SensorStateClass.TOTAL
+
+    @property
+    def native_value(self) -> float:
+        """Return the amount."""
+        return getattr(self.part, self.translation_key)
+
+    @property
+    def last_reset(self) -> datetime:
+        """Return the start of the month."""
         return dt_util.start_of_local_day().replace(day=1)
 
     @property
-    def extra_state_attributes(self) -> dict[str, Any] | None:
-        """Return the articles of the last receipt."""
-        receipts = self.coordinator.data.receipts
-        if self._attr_translation_key != "last_receipt" or not receipts:
-            return None
-        return receipts.last
+    def extra_state_attributes(self) -> None:
+        """The articles belong to the last receipt only."""
 
 
-class LidlPointsSensor(LidlEntity, SensorEntity):
-    """The points balance. Unavailable while points are off."""
+class LidlPointsSensor(LidlPartEntity, SensorEntity):
+    """The points balance."""
 
+    _part = CONF_POINTS
     _attr_state_class = SensorStateClass.MEASUREMENT
 
     @property
-    def available(self) -> bool:
-        """Return whether there are points to show."""
-        return super().available and self.coordinator.data.points is not None
-
-    @property
-    def native_value(self) -> int | None:
+    def native_value(self) -> int:
         """Return the balance."""
-        points = self.coordinator.data.points
-        return points.total if points else None
+        return self.part.total
 
     @property
-    def extra_state_attributes(self) -> dict[str, Any] | None:
+    def extra_state_attributes(self) -> dict[str, Any]:
         """Return points that are on their way or about to expire."""
-        if not (points := self.coordinator.data.points):
-            return None
         return {
-            "upcoming": points.upcoming,
-            "expiring": points.expiring,
-            "expiration_date": points.expires,
+            "upcoming": self.part.upcoming,
+            "expiring": self.part.expiring,
+            "expiration_date": self.part.expires,
         }
 
 
-class LidlRewardsSensor(LidlPointsSensor):
+class LidlRewardsSensor(LidlPartEntity, SensorEntity):
     """Number of rewards that can be exchanged now, with the full list."""
 
+    _part = CONF_POINTS
+    _attr_state_class = SensorStateClass.MEASUREMENT
     _unrecorded_attributes = frozenset({"rewards"})
 
     @property
-    def native_value(self) -> int | None:
+    def native_value(self) -> int:
         """Return the number."""
-        points = self.coordinator.data.points
-        return sum(r.available for r in points.rewards) if points else None
+        return sum(reward.available for reward in self.part.rewards)
 
     @property
-    def extra_state_attributes(self) -> dict[str, Any] | None:
+    def extra_state_attributes(self) -> dict[str, Any]:
         """Return all rewards."""
-        if not (points := self.coordinator.data.points):
-            return None
         return {
             "rewards": [
                 {"name": r.name, "points": r.points, "available": r.available}
-                for r in points.rewards
+                for r in self.part.rewards
             ]
         }
 
 
-class LidlOffersSensor(LidlEntity, SensorEntity):
+class LidlOffersSensor(LidlPartEntity, SensorEntity):
     """Number of offers that are valid now, with the full list."""
 
+    _part = CONF_OFFERS
     _attr_state_class = SensorStateClass.MEASUREMENT
     _unrecorded_attributes = frozenset({"store", "offers"})
 
     @property
-    def available(self) -> bool:
-        """Return whether there are offers to show."""
-        return super().available and self.coordinator.data.offers is not None
-
-    @property
-    def native_value(self) -> int | None:
+    def native_value(self) -> int:
         """Return the number."""
-        offers = self.coordinator.data.offers
-        return offers.current(dt_util.utcnow()) if offers else None
+        return self.part.current(dt_util.utcnow())
 
     @property
-    def extra_state_attributes(self) -> dict[str, Any] | None:
+    def extra_state_attributes(self) -> dict[str, Any]:
         """Return all offers, also those that start later."""
-        if not (offers := self.coordinator.data.offers):
-            return None
-        return {
-            "store": offers.store,
-            "offers": offers.items,
-        }
+        return {"store": self.part.store, "offers": self.part.items}

@@ -1,5 +1,7 @@
 """Shared entity base."""
 
+from typing import Any
+
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -22,3 +24,22 @@ class LidlEntity(CoordinatorEntity[LidlCoordinator]):
             name="Lidl Coupons",
             entry_type=DeviceEntryType.SERVICE,
         )
+
+
+class LidlPartEntity(LidlEntity):
+    """Entity of an optional part. Unavailable while that part is off.
+
+    Home Assistant only reads the state and attributes of an available entity.
+    """
+
+    _part: str
+
+    @property
+    def part(self) -> Any:
+        """Return the data of this part."""
+        return getattr(self.coordinator.data, self._part)
+
+    @property
+    def available(self) -> bool:
+        """Return whether there is something to show."""
+        return super().available and self.part is not None

@@ -6,7 +6,7 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import CONF_AUTO_ACTIVATE, CONF_OFFERS, CONF_POINTS, CONF_RECEIPTS
+from .const import CONF_AUTO_ACTIVATE, SETTINGS
 from .coordinator import LidlConfigEntry
 from .entity import LidlEntity
 
@@ -18,8 +18,7 @@ async def async_setup_entry(
 ) -> None:
     """Set up the switches."""
     async_add_entities(
-        LidlSwitch(entry.runtime_data, key)
-        for key in (CONF_AUTO_ACTIVATE, CONF_RECEIPTS, CONF_POINTS, CONF_OFFERS)
+        LidlSwitch(entry.runtime_data, key) for key in SETTINGS
     )
 
 

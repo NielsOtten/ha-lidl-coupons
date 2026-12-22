@@ -2,6 +2,9 @@
 
 # Lidl Coupons for Home Assistant
 
+[![Release](https://img.shields.io/github/v/release/NielsOtten/ha-lidl-coupons)](https://github.com/NielsOtten/ha-lidl-coupons/releases)
+[![Tests](https://github.com/NielsOtten/ha-lidl-coupons/actions/workflows/validate.yml/badge.svg)](https://github.com/NielsOtten/ha-lidl-coupons/actions/workflows/validate.yml)
+
 Activates your Lidl Plus store coupons automatically. If you want, it also shows your receipts, your Lidl points
 and the weekly offers of your store.
 **You never enter your Lidl password in Home Assistant.**
@@ -10,11 +13,15 @@ Unofficial and not connected to Lidl. Tested in the Netherlands; other Lidl Plus
 
 ## Install
 
-1. [Open this repository in your Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=NielsOtten&repository=ha-lidl-coupons&category=integration)
-   and install it. With HACS: add `https://github.com/NielsOtten/ha-lidl-coupons` as a custom repository of type
-   *Integration*.
+1. Open this repository in the Marketplace (or HACS) and install it.
+
+   [![Open in the Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=NielsOtten&repository=ha-lidl-coupons&category=integration)
 2. Restart Home Assistant.
-3. [Add the integration](https://my.home-assistant.io/redirect/config_flow_start/?domain=lidl_coupons).
+3. Add the integration.
+
+   [![Add the integration](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=lidl_coupons)
+
+With HACS you can also add `https://github.com/NielsOtten/ha-lidl-coupons` as a custom repository of type *Integration*.
 
 ### Sign in
 
@@ -44,7 +51,7 @@ The address works once. Do not share it: response headers can also contain your 
 | --- | --- |
 | **Activate automatically** | Switch, on by default. Checks for new coupons every 6 hours |
 | **Activate coupons** | Button to do it now |
-| **Active coupons**, **Available coupons** | How many, and which |
+| **Active coupons**, **Available coupons** | How many, which, and until when |
 | **Fetch receipts** | Switch, off by default |
 | **Last receipt** | Total, date, store, discount and articles |
 | **Spent this month**, **Lidl Plus savings this month** | Totals from your receipts |
@@ -89,6 +96,15 @@ actions:
   - action: button.press
     target:
       entity_id: button.lidl_coupons_activate_coupons
+```
+
+For a fixed shopping day, use this trigger instead:
+
+```yaml
+triggers:
+  - trigger: time
+    at: "08:00:00"
+    weekday: wed
 ```
 
 Entity names follow the language of your Home Assistant, so pick yours from the list. You can also use the sensors as a

@@ -20,9 +20,9 @@ def is_active(coupon: dict[str, Any]) -> bool:
     return _true(coupon.get("isActivated"))
 
 
-def can_activate(coupon: dict[str, Any], now: datetime | None = None) -> bool:
+def can_activate(coupon: dict[str, Any]) -> bool:
     """Return whether this is a store coupon that one tap in the app would activate."""
-    now = now or datetime.now(UTC)
+    now = datetime.now(UTC)
     if not coupon.get("id") or any(
         _true(coupon.get(key)) for key in ("isActivated", "isProcessing", "isRedeemed")
     ):
@@ -60,6 +60,11 @@ def can_activate(coupon: dict[str, Any], now: datetime | None = None) -> bool:
     except (TypeError, ValueError):
         return False
     return True
+
+
+def until(coupon: dict[str, Any]) -> str | None:
+    """Return the moment the coupon ends."""
+    return (coupon.get("validity") or {}).get("end")
 
 
 def describe(coupon: dict[str, Any]) -> str:

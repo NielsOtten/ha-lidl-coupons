@@ -1,6 +1,10 @@
 """Constants for Lidl Coupons."""
 
+from collections.abc import Mapping
 from datetime import timedelta
+from typing import Any
+
+from homeassistant.const import CONF_COUNTRY, CONF_LANGUAGE
 
 DOMAIN = "lidl_coupons"
 CONF_REFRESH_TOKEN = "refresh_token"
@@ -9,6 +13,7 @@ CONF_RECEIPTS = "receipts"
 CONF_POINTS = "points"
 CONF_OFFERS = "offers"
 CONF_STORE = "store"
+SETTINGS = (CONF_AUTO_ACTIVATE, CONF_RECEIPTS, CONF_POINTS, CONF_OFFERS)
 CONF_CALLBACK = "callback_url"
 
 DEFAULT_COUNTRY = "NL"
@@ -57,3 +62,9 @@ def language_for(country: str, preferred: str) -> str:
     languages = COUNTRIES[country]
     preferred = preferred.split("-")[0].lower()
     return preferred if preferred in languages else languages[0]
+
+
+def locale_of(data: Mapping[str, Any]) -> tuple[str, str]:
+    """Return country and language of an entry. Before 0.2.0 it was always NL."""
+    country = data.get(CONF_COUNTRY, DEFAULT_COUNTRY)
+    return country, data.get(CONF_LANGUAGE, COUNTRIES[country][0])

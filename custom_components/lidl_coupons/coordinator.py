@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 import logging
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_COUNTRY, CONF_LANGUAGE
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
@@ -19,7 +18,7 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import LidlAuthError, LidlClient, LidlError
+from .api import SHAPE_ERRORS, LidlAuthError, LidlClient, LidlError
 from .const import (
     CHOICE_SECONDS,
     CONF_AUTO_ACTIVATE,
@@ -28,17 +27,16 @@ from .const import (
     CONF_RECEIPTS,
     CONF_REFRESH_TOKEN,
     CONF_STORE,
-    COUNTRIES,
-    DEFAULT_COUNTRY,
     DOMAIN,
     MAX_PER_RUN,
     REPORT_AFTER,
     UPDATE_INTERVAL,
+    locale_of,
 )
 from .offers import Offers
-from .points import Points
+from .points import Points, Reward
 from .receipts import Receipts, month_sum, newest, summary
-from .rules import can_activate, describe, is_active
+from .rules import can_activate, describe, is_active, until
 
 _LOGGER = logging.getLogger(__name__)
 PAUSE = 1
@@ -50,11 +48,15 @@ type LidlConfigEntry = ConfigEntry[LidlCoordinator]
 class LidlData:
     """What the entities show."""
 
-    active: list[str] = field(default_factory=list)
-    available: list[str] = field(default_factory=list)
-    receipts: Receipts | None = None
-    points: Points | None = None
-    offers: Offers | None = None
+    active: list[dict[str, Any]]
+    available: list[dict[str, Any]]
+    receipts: Receipts | None
+    points: Points | None
+    offers: Offers | None
+
+
+def _show(coupon: dict[str, Any]) -> dict[str, Any]:
+    return {"name": describe(coupon), "until": until(coupon)}
 
 
 class LidlCoordinator(DataUpdateCoordinator[LidlData]):
@@ -71,15 +73,14 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
             update_interval=UPDATE_INTERVAL,
         )
         self._activate_once = False
+        self._refused = False
         self._failing_since: dict[str, datetime] = {}
         self._store: str | None = None
         self.chosen: str | None = None
         self._forget_choice: CALLBACK_TYPE | None = None
-        country = entry.data.get(CONF_COUNTRY, DEFAULT_COUNTRY)
         self.client = LidlClient(
             async_get_clientsession(hass),
-            country,
-            entry.data.get(CONF_LANGUAGE, COUNTRIES[country][0]),
+            *locale_of(entry.data),
             entry.data[CONF_REFRESH_TOKEN],
             self._save_refresh_token,
         )
@@ -132,6 +133,12 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
             self._forget_choice = async_call_later(self.hass, CHOICE_SECONDS, forget)
         self.async_update_listeners()
 
+    @property
+    def chosen_reward(self) -> Reward | None:
+        """Return the chosen reward, if it can still be exchanged."""
+        points = self.data.points
+        return points.options().get(self.chosen) if points and self.chosen else None
+
     async def async_shutdown(self) -> None:
         """Stop the timer too."""
         self.choose(None)
@@ -139,8 +146,7 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
 
     async def async_exchange(self) -> None:
         """Exchange points for the chosen reward, exactly once."""
-        option, points = self.chosen, self.data.points
-        reward = points.options().get(option) if option and points else None
+        reward = self.chosen_reward
         self.choose(None)  # before anything else: a second press must do nothing
         if not reward:
             raise HomeAssistantError(
@@ -149,7 +155,7 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
         try:
             store = await self._store_code()
             now = await self.client.points(store)
-        except (LidlError, KeyError, TypeError) as err:
+        except (LidlError, *SHAPE_ERRORS) as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="not_exchanged"
             ) from err
@@ -171,15 +177,21 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
         finally:
             await self.async_request_refresh()
 
+    async def _newest(self, year: list[dict[str, Any]]) -> dict[str, Any] | None:
+        """Return the newest receipt. In January that can be one of last year."""
+        last = newest(year) or newest(await self.client.receipts(1))
+        if last:
+            self._store = last.get("storeCode")
+        return last
+
     async def _store_code(self) -> str:
         """Return the store of the newest receipt; Lidl wants one for rewards."""
         if not self._store:
-            last = newest(await self.client.receipts()) or newest(
-                await self.client.receipts(1)
-            )
+            last = await self._newest(await self.client.receipts())
             if last is None:
                 raise LidlError("no store chosen, and no receipt to take it from")
-            self._store = last["storeCode"]
+        if not self._store:
+            raise LidlError("the receipt does not name a store")
         return self._store
 
     @callback
@@ -205,6 +217,7 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
     async def _async_update_data(self) -> LidlData:
         activate = self.is_on(CONF_AUTO_ACTIVATE) or self._activate_once
         self._activate_once = False
+        self._refused = False
         try:
             coupons = await self.client.coupons()
             works = True
@@ -222,8 +235,8 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
             self._report("coupons", False)
             raise UpdateFailed(str(err)) from err
         return LidlData(
-            active=[describe(c) for c in coupons if is_active(c)],
-            available=[describe(c) for c in coupons if can_activate(c)],
+            active=[_show(c) for c in coupons if is_active(c)],
+            available=[_show(c) for c in coupons if can_activate(c)],
             receipts=receipts,
             points=points,
             offers=offers,
@@ -233,19 +246,23 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
         """Read an optional part. A problem here must not stop the coupons."""
         if not self.is_on(part):
             return None
+        old: T | None = getattr(self.data, part) if self.data else None
+        if self._refused:
+            return old  # wait for the next round
         try:
             result = await read()
         except LidlAuthError:
             raise
         except LidlError as err:
             _LOGGER.warning("Could not read the %s: %s", part, err)
-        except (KeyError, TypeError, ValueError, AttributeError) as err:
+            self._refused = err.refused
+        except SHAPE_ERRORS as err:
             _LOGGER.warning("Unknown shape of the %s (%s)", part, type(err).__name__)
         else:
             self._report(part, True)
             return result
         self._report(part, False)
-        return getattr(self.data, part) if self.data else None
+        return old
 
     async def _points(self) -> Points:
         return await self.client.points(await self._store_code())
@@ -257,7 +274,7 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
     async def _receipts(self) -> Receipts | None:
         old = self.data.receipts if self.data else None
         year = await self.client.receipts()
-        last = newest(year) or newest(await self.client.receipts(1))
+        last = await self._newest(year)
         if last is None:
             return None
         if old and old.last_id == last["id"]:
@@ -272,8 +289,8 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
             last_total=last["totalAmount"],
             currency=last["currency"]["code"],
             last=details,
-            month_spent=month_sum(year, "totalAmount", now),
-            month_saved=month_sum(year, "savings", now),
+            spent_this_month=month_sum(year, "totalAmount", now),
+            saved_this_month=month_sum(year, "savings", now),
         )
 
     async def _activate(self, coupons: list[dict[str, Any]]) -> int:
@@ -286,7 +303,8 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
                 raise
             except LidlError as err:
                 _LOGGER.warning("Could not activate a coupon: %s", err)
-                if err.status in (401, 403, 429):
-                    break  # Lidl says no: do not push on
+                if err.refused:
+                    self._refused = True
+                    break
             await asyncio.sleep(PAUSE)
         return done
