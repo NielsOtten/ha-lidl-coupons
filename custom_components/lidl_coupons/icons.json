@@ -1,0 +1,34 @@
+{
+  "entity": {
+    "button": {
+      "activate": {
+        "default": "mdi:ticket-percent"
+      }
+    },
+    "sensor": {
+      "active": {
+        "default": "mdi:ticket-confirmation"
+      },
+      "available": {
+        "default": "mdi:ticket-outline"
+      },
+      "last_receipt": {
+        "default": "mdi:receipt-text"
+      },
+      "spent_this_month": {
+        "default": "mdi:cart"
+      },
+      "saved_this_month": {
+        "default": "mdi:piggy-bank"
+      }
+    },
+    "switch": {
+      "auto_activate": {
+        "default": "mdi:autorenew"
+      },
+      "receipts": {
+        "default": "mdi:receipt-text-check"
+      }
+    }
+  }
+}

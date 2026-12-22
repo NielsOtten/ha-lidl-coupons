@@ -1,0 +1,246 @@
+"""Tests against a fake Lidl; nothing leaves the machine."""
+
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.lidl_coupons import api, coordinator
+from custom_components.lidl_coupons.const import DOMAIN
+from custom_components.lidl_coupons.rules import can_activate
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+LIST = f"{api.COUPONS_URL}/v4/promotionslist"
+SEG = f"{api.SEGMENTS_URL}/NL"
+OK = {"access_token": "acc", "refresh_token": "new", "expires_in": 1200}
+
+
+@pytest.fixture(autouse=True)
+def _fast():
+    with patch.object(api, "RETRY_DELAY", 0), patch.object(coordinator, "PAUSE", 0):
+        yield
+
+
+def coupon(id_, **extra):
+    return {
+        "id": id_, "title": f"Coupon {id_}", "type": "Standard", "isActivated": False,
+        "isSpecial": True, "channel": "Store", "channels": ["Store"], "groups": [],
+        "validity": {"start": "2020-01-01T00:00:00Z", "end": "2099-01-01T00:00:00Z"},
+        **extra,
+    }
+
+
+def lidl(mock, coupons, post_status=200):
+    mock.post(api.TOKEN_URL, json=OK)
+    mock.get(SEG, json=["s1", "s2"])
+    mock.get(LIST, json={"sections": [{"name": "AllStores", "promotions": coupons}]})
+    for c in coupons:
+        mock.post(f"{api.COUPONS_URL}/v2/promotions/{c['id']}/activation", status=post_status)
+
+
+def activations(mock):
+    return [str(c[1]) for c in mock.mock_calls if str(c[1]).endswith("/activation")]
+
+
+async def setup(hass, **options):
+    entry = MockConfigEntry(domain=DOMAIN, data={"refresh_token": "old"}, options=options)
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+@pytest.mark.parametrize("kind", ["Standard", "Segmented", "AssignablePromotion"])
+def test_real_dutch_shapes(kind):
+    assert can_activate(coupon("a", type=kind, section="AllStores"))
+
+
+@pytest.mark.parametrize("extra", [
+    {"isActivated": True}, {"isProcessing": True}, {"isRedeemed": True}, {"id": None},
+    {"type": "Assignable"}, {"section": "OtherStores"}, {"section": "SSC"},
+    {"section": "OnlineShop"}, {"channel": "SSC", "channels": ["SSC"]}, {"groups": [1]},
+    {"navigationURL": "https://x"}, {"levels": [1]}, {"availability": {"apologizeStatus": True}},
+    {"validity": {"end": "2021-01-01T00:00:00"}}, {"validity": {"end": "odd"}},
+    {"validity": {"start": "2098-01-01T00:00:00Z"}},
+])
+def test_left_alone(extra):
+    assert not can_activate(coupon("a", **extra))
+
+
+async def test_only_lidl_hosts(hass):
+    client = api.LidlClient(async_get_clientsession(hass))
+    for url in ("https://evil.example/", "http://coupons.lidlplus.com/", "https://coupons.lidlplus.com.evil.nl/"):
+        with pytest.raises(api.LidlError):
+            await client._request("GET", url, {})
+
+
+async def test_activates_and_saves_new_token(hass, aioclient_mock):
+    lidl(aioclient_mock, [coupon("a"), coupon("b", isActivated=True), coupon("c")])
+    entry = await setup(hass)
+    assert entry.state is ConfigEntryState.LOADED
+    assert entry.data["refresh_token"] == "new"
+    assert len(activations(aioclient_mock)) == 2
+    assert hass.states.get("sensor.lidl_coupons_active_coupons").state == "1"
+    lists = [c for c in aioclient_mock.mock_calls if str(c[1]) == LIST]
+    assert lists[0][3]["Segment-Ids"] == "s1,s2"
+    assert len([c for c in aioclient_mock.mock_calls if str(c[1]) == api.TOKEN_URL]) == 1
+
+
+async def test_automatic_off_and_button(hass, aioclient_mock):
+    lidl(aioclient_mock, [coupon("a")])
+    await setup(hass, auto_activate=False)
+    assert activations(aioclient_mock) == []
+    await hass.services.async_call(
+        "button", "press", {"entity_id": "button.lidl_coupons_activate_coupons"}, blocking=True)
+    assert len(activations(aioclient_mock)) == 1
+
+
+async def test_switch(hass, aioclient_mock):
+    lidl(aioclient_mock, [])
+    entry = await setup(hass)
+    eid = "switch.lidl_coupons_activate_automatically"
+    assert hass.states.get(eid).state == "on"
+    await hass.services.async_call("switch", "turn_off", {"entity_id": eid}, blocking=True)
+    assert hass.states.get(eid).state == "off"
+    assert entry.options["auto_activate"] is False
+
+
+@pytest.mark.parametrize(("status", "count"), [(429, 1), (403, 1), (409, 2)])
+async def test_stops_when_refused(hass, aioclient_mock, status, count):
+    lidl(aioclient_mock, [coupon("a"), coupon("b")], status)
+    await setup(hass)
+    assert len(activations(aioclient_mock)) == count
+
+
+async def test_expired_sign_in_asks_again(hass, aioclient_mock):
+    aioclient_mock.post(api.TOKEN_URL, status=400, json={"error": "invalid_grant"})
+    entry = await setup(hass)
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    flows = hass.config_entries.flow.async_progress()
+    assert [f["context"]["source"] for f in flows] == ["reauth"]
+    # Signing in again repairs the same entry.
+    aioclient_mock.clear_requests()
+    lidl(aioclient_mock, [])
+    form = await hass.config_entries.flow.async_configure(flows[0]["flow_id"])
+    result = await hass.config_entries.flow.async_configure(
+        flows[0]["flow_id"], {"callback_url": callback(form)})
+    await hass.async_block_till_done()
+    assert result["reason"] == "reauth_successful"
+    assert entry.state is ConfigEntryState.LOADED
+
+
+async def test_outage_does_not_ask_for_sign_in(hass, aioclient_mock):
+    aioclient_mock.post(api.TOKEN_URL, status=503)
+    entry = await setup(hass)
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    assert hass.config_entries.flow.async_progress() == []
+
+
+def callback(form, state=None):
+    query = parse_qs(urlsplit(form["description_placeholders"]["login_url"]).query)
+    assert query["scope"] == ["openid offline_access lpapis"]
+    return f"{api.REDIRECT_URI}?code=abc&state={state or query['state'][0]}"
+
+
+async def test_sign_in(hass, aioclient_mock):
+    lidl(aioclient_mock, [])
+    form = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    bad = await hass.config_entries.flow.async_configure(
+        form["flow_id"], {"callback_url": callback(form, "other")})
+    assert bad["errors"] == {"base": "invalid_callback"}
+    assert aioclient_mock.call_count == 0
+    done = await hass.config_entries.flow.async_configure(
+        form["flow_id"], {"callback_url": callback(form)})
+    await hass.async_block_till_done()
+    assert done["type"] == "create_entry"
+    assert done["data"] == {"refresh_token": "new"}
+    sent = parse_qs(aioclient_mock.mock_calls[0][2])
+    assert sent["code"] == ["abc"] and sent["code_verifier"]
+
+
+async def test_refused_code_gives_new_link(hass, aioclient_mock):
+    aioclient_mock.post(api.TOKEN_URL, status=400)
+    form = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    again = await hass.config_entries.flow.async_configure(
+        form["flow_id"], {"callback_url": callback(form)})
+    assert again["errors"] == {"base": "invalid_auth"}
+    assert again["description_placeholders"] != form["description_placeholders"]
+
+
+TICKETS = f"{api.TICKETS_URL}/NL/tickets"
+LINE = '<span id="purchase_list_line_{n}" class="article" {a}>{t}</span>'
+RECEIPT = "".join([
+    LINE.format(n=1, a="", t="OMSCHRIJVING   EUR"),
+    # One line is split over several spans, as on real receipts.
+    LINE.format(n=2, a='data-art-description="Peren"', t="Peren  "),
+    LINE.format(n=2, a='data-art-description="Peren"', t="1,79 B"),
+    LINE.format(n=3, a='data-promotion-id="x"', t="Lidl Plus korting  -0,60"),
+    LINE.format(n=4, a='data-art-description="Bananen" data-art-quantity="1,26"', t="Bananen  2,51 B"),
+    LINE.format(n=5, a='data-art-description="Bananen" data-art-quantity="1,26"', t="1,260 kg x 1,99 EUR/kg"),
+    LINE.format(n=6, a="", t="In prijs verlaagd  -0,24"),
+    '<span id="purchase_tender_information_7">Kaart 1234 3,46</span>',
+])
+
+
+def ticket(id_, date, total=3.46, savings=0.6):
+    return {"id": id_, "date": date, "totalAmount": total, "savings": savings}
+
+
+async def test_receipts_are_off_by_default(hass, aioclient_mock):
+    lidl(aioclient_mock, [])
+    await setup(hass)
+    assert not [c for c in aioclient_mock.mock_calls if "tickets" in str(c[1])]
+    assert hass.states.get("sensor.lidl_coupons_last_receipt").state == "unavailable"
+    assert hass.states.get("switch.lidl_coupons_fetch_receipts").state == "off"
+
+
+async def test_receipts(hass, aioclient_mock, freezer):
+    freezer.move_to("2026-12-22T12:00:00Z")
+    lidl(aioclient_mock, [])
+    aioclient_mock.get(f"{TICKETS}?yearOffset=0", json=[
+        ticket("new", "2026-12-16T10:49:10+00:00"),
+        ticket("dec", "2026-12-02T10:00:00+00:00", 10, None),
+        ticket("nov", "2026-11-30T23:30:00+00:00", 99, 9),
+    ])
+    aioclient_mock.get(f"{TICKETS}/new", json={
+        "date": "2026-12-16T10:49:10", "store": {"name": "Dorp", "address": "Straat 1"},
+        "barCode": "secret", "htmlPrintedReceipt": RECEIPT})
+    entry = await setup(hass, receipts=True)
+    state = hass.states.get("sensor.lidl_coupons_last_receipt")
+    assert state.state == "3.46"
+    assert state.attributes["date"] == "2026-12-16T10:49:10"
+    assert state.attributes["items"] == [
+        {"name": "Peren", "quantity": "1", "price": 1.79, "discount": 0.6},
+        {"name": "Bananen", "quantity": "1,26", "price": 2.51, "discount": 0.24},
+    ]
+    assert not {"secret", "Straat 1"} & {str(v) for v in state.attributes.values()}
+    assert float(hass.states.get("sensor.lidl_coupons_spent_this_month").state) == 13.46
+    assert float(hass.states.get("sensor.lidl_coupons_lidl_plus_savings_this_month").state) == 0.6
+    # An unchanged receipt is not downloaded again.
+    await entry.runtime_data.async_refresh()
+    assert len([c for c in aioclient_mock.mock_calls if str(c[1]).endswith("/new")]) == 1
+    await hass.services.async_call(
+        "switch", "turn_off", {"entity_id": "switch.lidl_coupons_fetch_receipts"}, blocking=True)
+    assert hass.states.get("sensor.lidl_coupons_last_receipt").state == "unavailable"
+
+
+@pytest.mark.parametrize("answer", [{"status": 500}, {"json": {"odd": 1}}, {"json": [{"id": "x"}]}])
+async def test_broken_receipts_do_not_stop_coupons(hass, aioclient_mock, answer):
+    lidl(aioclient_mock, [coupon("a")])
+    aioclient_mock.get(f"{TICKETS}?yearOffset=0", **answer)
+    entry = await setup(hass, receipts=True)
+    assert entry.state is ConfigEntryState.LOADED
+    assert len(activations(aioclient_mock)) == 1
+
+
+async def test_january_shows_receipt_of_last_year(hass, aioclient_mock, freezer):
+    freezer.move_to("2027-01-02T12:00:00Z")
+    lidl(aioclient_mock, [])
+    aioclient_mock.get(f"{TICKETS}?yearOffset=0", json=[])
+    aioclient_mock.get(f"{TICKETS}?yearOffset=1", json=[ticket("old", "2026-12-30T10:00:00+00:00")])
+    aioclient_mock.get(f"{TICKETS}/old", json={"date": "2026-12-30T10:00:00", "htmlPrintedReceipt": RECEIPT})
+    await setup(hass, receipts=True)
+    assert hass.states.get("sensor.lidl_coupons_last_receipt").state == "3.46"
+    assert float(hass.states.get("sensor.lidl_coupons_spent_this_month").state) == 0

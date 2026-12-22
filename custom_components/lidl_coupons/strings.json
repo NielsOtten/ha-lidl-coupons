@@ -1,0 +1,59 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Lidl Plus",
+        "description": "[Sign in on Lidl's own website]({login_url}) and paste the callback address below. Home Assistant never sees your username or password.\n\nThe README explains how to find the address. After setup, store coupons are activated automatically; you can turn that off with the switch.",
+        "data": {
+          "callback_url": "Callback address"
+        },
+        "data_description": {
+          "callback_url": "Starts with com.lidlplus.app://callback and works only once."
+        }
+      }
+    },
+    "error": {
+      "invalid_callback": "This is not the callback address of this sign-in attempt.",
+      "invalid_auth": "Lidl refused the code. Use the new link and try again.",
+      "cannot_connect": "Lidl is unreachable. Use the new link and try again."
+    },
+    "abort": {
+      "reauth_successful": "Signed in again.",
+      "single_instance_allowed": "Lidl Coupons is already set up."
+    }
+  },
+  "entity": {
+    "button": {
+      "activate": {
+        "name": "Activate coupons"
+      }
+    },
+    "sensor": {
+      "active": {
+        "name": "Active coupons",
+        "unit_of_measurement": "coupons"
+      },
+      "available": {
+        "name": "Available coupons",
+        "unit_of_measurement": "coupons"
+      },
+      "last_receipt": {
+        "name": "Last receipt"
+      },
+      "spent_this_month": {
+        "name": "Spent this month"
+      },
+      "saved_this_month": {
+        "name": "Lidl Plus savings this month"
+      }
+    },
+    "switch": {
+      "auto_activate": {
+        "name": "Activate automatically"
+      },
+      "receipts": {
+        "name": "Fetch receipts"
+      }
+    }
+  }
+}

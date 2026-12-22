@@ -1,0 +1,59 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Lidl Plus",
+        "description": "[Log in op de website van Lidl zelf]({login_url}) en plak hieronder het callback-adres. Home Assistant ziet je gebruikersnaam en wachtwoord nooit.\n\nIn de README staat hoe je het adres vindt. Daarna gaan winkelcoupons vanzelf aan; dat kun je uitzetten met de schakelaar.",
+        "data": {
+          "callback_url": "Callback-adres"
+        },
+        "data_description": {
+          "callback_url": "Begint met com.lidlplus.app://callback en werkt maar één keer."
+        }
+      }
+    },
+    "error": {
+      "invalid_callback": "Dit is niet het callback-adres van deze inlogpoging.",
+      "invalid_auth": "Lidl weigerde de code. Gebruik de nieuwe link en probeer het opnieuw.",
+      "cannot_connect": "Lidl is niet bereikbaar. Gebruik de nieuwe link en probeer het opnieuw."
+    },
+    "abort": {
+      "reauth_successful": "Opnieuw ingelogd.",
+      "single_instance_allowed": "Lidl Coupons is al ingesteld."
+    }
+  },
+  "entity": {
+    "button": {
+      "activate": {
+        "name": "Coupons activeren"
+      }
+    },
+    "sensor": {
+      "active": {
+        "name": "Actieve coupons",
+        "unit_of_measurement": "coupons"
+      },
+      "available": {
+        "name": "Beschikbare coupons",
+        "unit_of_measurement": "coupons"
+      },
+      "last_receipt": {
+        "name": "Laatste kassabon"
+      },
+      "spent_this_month": {
+        "name": "Uitgegeven deze maand"
+      },
+      "saved_this_month": {
+        "name": "Lidl Plus-korting deze maand"
+      }
+    },
+    "switch": {
+      "auto_activate": {
+        "name": "Automatisch activeren"
+      },
+      "receipts": {
+        "name": "Kassabonnen ophalen"
+      }
+    }
+  }
+}

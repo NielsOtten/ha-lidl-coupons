@@ -1,0 +1,13 @@
+{
+  "domain": "lidl_coupons",
+  "name": "Lidl Coupons",
+  "codeowners": ["@NielsOtten"],
+  "config_flow": true,
+  "documentation": "https://github.com/NielsOtten/ha-lidl-coupons",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/NielsOtten/ha-lidl-coupons/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

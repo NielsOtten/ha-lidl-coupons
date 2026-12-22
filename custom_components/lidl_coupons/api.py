@@ -1,0 +1,283 @@
+"""Small Lidl Plus client for coupons and receipts. Talks only to the hosts in ALLOWED_HOSTS.
+
+The password is never seen here: the user signs in on Lidl's own site and this
+client only receives a one-time code (OAuth 2.0 with PKCE).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+from collections.abc import Callable
+import hashlib
+import json
+import secrets
+import time
+from typing import Any
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
+
+import aiohttp
+
+from .const import COUNTRY, LANGUAGE
+
+AUTHORIZE_URL = "https://accounts.lidl.com/connect/authorize"
+TOKEN_URL = "https://accounts.lidl.com/connect/token"
+COUPONS_URL = "https://coupons.lidlplus.com/app/api"
+SEGMENTS_URL = "https://segments.lidlplus.com/api/v1/usersegments"
+TICKETS_URL = "https://tickets.lidlplus.com/api/v3"
+ALLOWED_HOSTS = {
+    "accounts.lidl.com",
+    "coupons.lidlplus.com",
+    "segments.lidlplus.com",
+    "tickets.lidlplus.com",
+}
+
+# Public identifier of the Lidl Plus app, not a personal secret.
+CLIENT_ID = "LidlPlusNativeClient"
+REDIRECT_URI = "com.lidlplus.app://callback"
+# Deliberately without "profile" and "lpprofile": everything works without them.
+SCOPE = "openid offline_access lpapis"
+
+RETRY_DELAY = 5
+
+
+class LidlError(Exception):
+    """Lidl could not be reached or gave an unexpected answer."""
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+class LidlAuthError(LidlError):
+    """The sign-in is no longer valid."""
+
+
+def _b64(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+
+class Login:
+    """One sign-in attempt. The verifier never leaves Home Assistant until the exchange."""
+
+    def __init__(self) -> None:
+        self.verifier = _b64(secrets.token_bytes(32))
+        self.state = _b64(secrets.token_bytes(16))
+        self.url = f"{AUTHORIZE_URL}?" + urlencode(
+            {
+                "response_type": "code",
+                "client_id": CLIENT_ID,
+                "redirect_uri": REDIRECT_URI,
+                "scope": SCOPE,
+                "code_challenge": _b64(hashlib.sha256(self.verifier.encode()).digest()),
+                "code_challenge_method": "S256",
+                "Country": COUNTRY,
+                "language": f"{LANGUAGE}-{COUNTRY}",
+                "state": self.state,
+                "nonce": _b64(secrets.token_bytes(16)),
+            }
+        )
+
+    def code_from(self, callback: str) -> str:
+        """Return the one-time code, or raise ValueError if it is not from this attempt."""
+        callback = callback.strip()
+        if not callback.startswith(f"{REDIRECT_URI}?"):
+            raise ValueError("not a Lidl callback address")
+        query = parse_qs(urlsplit(callback).query)
+        if query.get("state") != [self.state] or not query.get("code"):
+            raise ValueError("callback belongs to another attempt")
+        return query["code"][0]
+
+
+class LidlClient:
+    """Coupon client with a rotating refresh token."""
+
+    def __init__(
+        self,
+        session: aiohttp.ClientSession,
+        refresh_token: str | None = None,
+        on_refresh_token: Callable[[str], None] | None = None,
+    ) -> None:
+        self._session = session
+        self.refresh_token = refresh_token
+        self._on_refresh_token = on_refresh_token
+        self._access_token: str | None = None
+        self._expires = 0.0
+        self._lock = asyncio.Lock()
+
+    async def _request(
+        self,
+        method: str,
+        url: str,
+        headers: dict[str, str],
+        data: str | None = None,
+    ) -> Any:
+        parts = urlsplit(url)
+        if parts.scheme != "https" or parts.hostname not in ALLOWED_HOSTS:
+            raise LidlError("address not allowed")
+        try:
+            async with self._session.request(
+                method,
+                url,
+                headers=headers,
+                data=data,
+                allow_redirects=False,  # never carry a token to another address
+                timeout=aiohttp.ClientTimeout(total=20),
+            ) as response:
+                body = await response.text()
+                status = response.status
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise LidlError(f"Lidl is unreachable ({type(err).__name__})") from None
+        if not 200 <= status < 300:
+            raise LidlError(f"Lidl answered {status} on {parts.path}", status)
+        if not body.strip():
+            return None
+        try:
+            return json.loads(body)
+        except ValueError:
+            raise LidlError(f"no JSON on {parts.path}") from None
+
+    async def _token_request(self, fields: dict[str, str]) -> None:
+        basic = base64.b64encode(f"{CLIENT_ID}:secret".encode()).decode()
+        answer = await self._request(
+            "POST",
+            TOKEN_URL,
+            {
+                "Authorization": f"Basic {basic}",
+                "Content-Type": "application/x-www-form-urlencoded",
+            },
+            urlencode(fields),
+        )
+        if not isinstance(answer, dict) or not answer.get("access_token"):
+            raise LidlError("no access token in the answer")
+        self._access_token = answer["access_token"]
+        self._expires = time.monotonic() + int(answer.get("expires_in") or 600) - 60
+        if new := answer.get("refresh_token"):
+            self.refresh_token = new
+            if self._on_refresh_token:
+                self._on_refresh_token(new)
+
+    async def exchange(self, login: Login, code: str) -> None:
+        """Trade the one-time code for a refresh token."""
+        await self._token_request(
+            {
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": REDIRECT_URI,
+                "code_verifier": login.verifier,
+            }
+        )
+        if not self.refresh_token:
+            raise LidlError("no refresh token in the answer")
+
+    async def _access(self) -> str:
+        async with self._lock:  # Lidl replaces the refresh token on every use
+            if self._access_token and time.monotonic() < self._expires:
+                return self._access_token
+            if not self.refresh_token:
+                raise LidlAuthError("not signed in")
+            for attempt in range(2):
+                try:
+                    await self._token_request(
+                        {
+                            "grant_type": "refresh_token",
+                            "refresh_token": self.refresh_token,
+                        }
+                    )
+                    break
+                except LidlError as err:
+                    if err.status not in (400, 401):
+                        raise
+                    if attempt:
+                        raise LidlAuthError("sign-in expired", err.status) from None
+                # Lidl can refuse a brand-new token for a moment.
+                await asyncio.sleep(RETRY_DELAY)
+            assert self._access_token
+            return self._access_token
+
+    async def _call(self, method: str, url: str, **extra: str) -> Any:
+        headers = {
+            "Authorization": f"Bearer {await self._access()}",
+            "Accept": "application/json",
+            "Accept-Language": LANGUAGE,
+            "App": "com.lidl.eci.lidlplus",
+            "App-Version": "17.9.3",
+            "Operating-System": "Android",
+            "User-Agent": "ha-lidl-coupons",
+            "Country": COUNTRY,
+            **extra,
+        }
+        try:
+            return await self._request(
+                method, url, headers, "{}" if method == "POST" else None
+            )
+        except LidlError as err:
+            if err.status == 401:
+                self._access_token = None
+            raise
+
+    async def _segments(self) -> list[str]:
+        """Without these ids Lidl leaves out personal coupons."""
+        try:
+            raw = await self._call("GET", f"{SEGMENTS_URL}/{COUNTRY}")
+        except LidlAuthError:
+            raise
+        except LidlError as err:
+            if err.status in (401, 403, 429):
+                raise
+            return []
+        if isinstance(raw, dict):
+            raw = next(
+                (
+                    raw[key]
+                    for key in ("segmentIds", "segments", "ids", "data")
+                    if isinstance(raw.get(key), list)
+                ),
+                [],
+            )
+        ids = [
+            (item.get("id") or item.get("segmentId")) if isinstance(item, dict) else item
+            for item in raw or []
+        ]
+        return [str(item) for item in ids if item]
+
+    async def coupons(self) -> list[dict[str, Any]]:
+        """Return all coupons as one flat list."""
+        extra = {}
+        if ids := await self._segments():
+            extra["Segment-Ids"] = ",".join(ids)
+        answer = await self._call("GET", f"{COUPONS_URL}/v4/promotionslist", **extra)
+        sections = answer.get("sections") if isinstance(answer, dict) else None
+        if not isinstance(sections, list):
+            raise LidlError("the coupon list has an unknown shape")
+        return [
+            {"section": section.get("name"), **coupon}
+            for section in sections
+            for coupon in section.get("promotions") or []
+        ]
+
+    async def activate(self, coupon_id: str) -> None:
+        """Activate one coupon."""
+        await self._call(
+            "POST",
+            f"{COUPONS_URL}/v2/promotions/{quote(coupon_id, safe='')}/activation",
+            **{"Action-Location": "COUPON_LIST", "Content-Type": "application/json"},
+        )
+
+    async def receipts(self, year_offset: int = 0) -> list[dict[str, Any]]:
+        """Return the receipts of one calendar year, without their articles."""
+        answer = await self._call(
+            "GET", f"{TICKETS_URL}/{COUNTRY}/tickets?yearOffset={year_offset}"
+        )
+        if not isinstance(answer, list):
+            raise LidlError("the receipt list has an unknown shape")
+        return answer
+
+    async def receipt(self, receipt_id: str) -> dict[str, Any]:
+        """Return one receipt with its printed text."""
+        answer = await self._call(
+            "GET", f"{TICKETS_URL}/{COUNTRY}/tickets/{quote(receipt_id, safe='')}"
+        )
+        if not isinstance(answer, dict):
+            raise LidlError("the receipt has an unknown shape")
+        return answer
