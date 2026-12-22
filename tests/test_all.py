@@ -62,7 +62,7 @@ async def setup(hass, **options):
     entry = MockConfigEntry(domain=DOMAIN, data={"refresh_token": "old"}, options=options)
     entry.add_to_hass(hass)
     await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     return entry
 
 
@@ -321,7 +321,7 @@ async def test_reports_when_lidl_stays_broken(hass, aioclient_mock, freezer):
 
 
 async def test_reports_when_activation_stops_working(hass, aioclient_mock, freezer):
-    lidl(aioclient_mock, [coupon("a")], 404)
+    lidl(aioclient_mock, [coupon("a"), coupon("b")], 404)
     entry = await setup(hass)
     freezer.tick(25 * 3600)
     await entry.runtime_data.async_refresh()
@@ -622,3 +622,88 @@ async def test_coupons_show_until_when(hass, aioclient_mock):
     assert hass.states.get("sensor.lidl_coupons_active_coupons").attributes["coupons"] == [
         {"name": "Coupon b", "until": "2099-01-01T00:00:00Z"}]
     assert len(calls(aioclient_mock, SEG)) == 1
+
+
+async def test_one_stubborn_coupon_is_not_a_problem(hass, aioclient_mock, freezer):
+    lidl(aioclient_mock, [coupon("a")], 409)
+    entry = await setup(hass)
+    freezer.tick(25 * 3600)
+    await entry.runtime_data.async_refresh()
+    assert not entry.runtime_data.problems
+
+
+async def test_choice_does_not_move_to_a_namesake(hass, aioclient_mock):
+    lidl(aioclient_mock, [])
+    points(aioclient_mock, PAGES)
+    entry = await setup(hass, points=True)
+    await choose(hass)  # R1; R3 has the same name and price
+    aioclient_mock.clear_requests()
+    lidl(aioclient_mock, [])
+    points(aioclient_mock, [[reward("R3", "Prei", 40)]])
+    await entry.runtime_data.async_refresh()
+    assert entry.runtime_data.chosen_reward is None
+    assert hass.states.get(SELECT).state == "unknown"
+
+
+async def test_bookmark_survives_a_reload(hass):
+    assert await async_setup_component(hass, "http", {})
+    step = await start(hass, method="bookmark")
+    again = await hass.config_entries.flow.async_configure(step["flow_id"])
+    assert again["url"] == step["url"]
+
+
+async def test_refusal_halfway_keeps_the_list(hass, aioclient_mock):
+    lidl(aioclient_mock, [coupon("a")])
+    aioclient_mock.clear_requests()
+    aioclient_mock.post(f"{api.COUPONS_URL}/v2/promotions/b/activation", status=429)
+    lidl(aioclient_mock, [coupon("a"), coupon("b")])
+    entry = await setup(hass)
+    assert entry.runtime_data.last_update_success
+    assert hass.states.get("sensor.lidl_coupons_active_coupons").state == "1"
+    assert len(calls(aioclient_mock, LIST)) == 2  # first read, then the activating one
+
+
+async def test_changed_coupons_are_reported(hass, aioclient_mock):
+    lidl(aioclient_mock, [])
+    entry = await setup(hass)
+    aioclient_mock.clear_requests()
+    lidl(aioclient_mock, [coupon("a", validity="odd")])
+    await entry.runtime_data.async_refresh()
+    assert not entry.runtime_data.last_update_success
+    assert "coupons" in entry.runtime_data.problems
+
+
+async def test_switch_off_while_reading(hass, aioclient_mock):
+    lidl(aioclient_mock, [])
+    offers(aioclient_mock)
+    entry = await setup(hass, offers=True, store="NL0001")
+    lidl_coordinator = entry.runtime_data
+
+    async def slow(_store):
+        hass.config_entries.async_update_entry(entry, options={"offers": False})
+        return "data"
+
+    with patch.object(lidl_coordinator.client, "offers", slow):
+        await lidl_coordinator.async_refresh()
+    assert lidl_coordinator.data.offers is None
+
+
+async def test_button_tells_when_it_fails(hass, aioclient_mock):
+    lidl(aioclient_mock, [coupon("a"), coupon("b")], 429)
+    await setup(hass, auto_activate=False)
+    with pytest.raises(HomeAssistantError) as err:
+        await hass.services.async_call(
+            "button", "press", {"entity_id": "button.lidl_coupons_activate_coupons"}, blocking=True)
+    assert err.value.translation_key == "not_activated"
+
+
+async def test_month_belongs_to_the_amount(hass, aioclient_mock, freezer):
+    freezer.move_to("2026-12-22T12:00:00Z")
+    lidl(aioclient_mock, [])
+    aioclient_mock.get(f"{TICKETS}?yearOffset=0", json=[ticket("new", "2026-12-16T10:49:10+00:00")])
+    aioclient_mock.get(f"{TICKETS}/new", json={"date": "2026-12-16T10:49:10"})
+    entry = await setup(hass, receipts=True)
+    freezer.move_to("2027-01-02T12:00:00Z")
+    entry.runtime_data.async_update_listeners()
+    state = hass.states.get("sensor.lidl_coupons_spent_this_month")
+    assert state.state == "3.46" and state.attributes["last_reset"].startswith("2026-12-01")

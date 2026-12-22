@@ -92,7 +92,8 @@ class LidlConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             self._code = user_input["code"]
             return self.async_external_step_done(next_step_id="finish")
-        self._login = Login(self._country, self._language)
+        # Home Assistant asks again after a reload; a bookmark already made must keep working.
+        self._login = self._login or Login(self._country, self._language)
         return self.async_external_step(
             step_id="bookmark",
             url=async_wait_for(self.hass, self.flow_id, self._login),

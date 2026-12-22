@@ -3,6 +3,7 @@
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
+from .const import CONF_AUTO_ACTIVATE
 from .coordinator import LidlConfigEntry, LidlCoordinator
 
 PLATFORMS = [Platform.BUTTON, Platform.SELECT, Platform.SENSOR, Platform.SWITCH]
@@ -14,6 +15,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: LidlConfigEntry) -> bool
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    if coordinator.data.available and coordinator.is_on(CONF_AUTO_ACTIVATE):
+        # Many coupons take a while, so do not keep Home Assistant waiting.
+        entry.async_create_background_task(
+            hass, coordinator.async_refresh(), "lidl_coupons_activate"
+        )
     return True
 
 

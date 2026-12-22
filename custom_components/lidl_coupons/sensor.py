@@ -95,8 +95,8 @@ class LidlMonthSensor(LidlReceiptSensor):
 
     @property
     def last_reset(self) -> datetime:
-        """Return the start of the month."""
-        return dt_util.start_of_local_day().replace(day=1)
+        """Return the start of the month that was read."""
+        return self.part.month
 
     @property
     def extra_state_attributes(self) -> None:

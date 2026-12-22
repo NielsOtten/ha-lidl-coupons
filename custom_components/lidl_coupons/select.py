@@ -32,7 +32,11 @@ class LidlRewardSelect(LidlPartEntity, SelectEntity):
     @property
     def current_option(self) -> str | None:
         """Return the choice."""
-        return self.coordinator.chosen if self.coordinator.chosen_reward else None
+        chosen = self.coordinator.chosen_reward
+        if not chosen:
+            return None
+        options = self.part.options().items()
+        return next((label for label, reward in options if reward == chosen), None)
 
     async def async_select_option(self, option: str) -> None:
         """Remember the choice."""

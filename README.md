@@ -23,9 +23,11 @@ Unofficial and not connected to Lidl. Tested in the Netherlands; other Lidl Plus
 
 With HACS you can also add `https://github.com/NielsOtten/ha-lidl-coupons` as a custom repository of type *Integration*.
 
+Do you use an AI agent? Give it [these instructions](docs/agent-setup.md).
+
 ### Sign in
 
-You do this once, on a computer. Choose **With a bookmark** and follow the page that opens:
+You do this once, on a computer, in Chrome, Edge, Firefox or Safari. Choose **With a bookmark** and follow the page that opens:
 
 1. Drag the button to your bookmarks bar.
 2. Open Lidl's website and click the bookmark. If Lidl asks you to sign in, do so and click the bookmark again.

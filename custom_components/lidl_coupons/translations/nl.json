@@ -147,6 +147,9 @@
     },
     "exchange_unknown": {
       "message": "Het is onduidelijk of het inwisselen is gelukt. Kijk in de Lidl Plus-app voordat je het nog eens probeert."
+    },
+    "not_activated": {
+      "message": "Het activeren is niet of maar deels gelukt. Probeer het later opnieuw."
     }
   }
 }

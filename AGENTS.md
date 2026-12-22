@@ -49,6 +49,7 @@ receipts. Unofficial. Only the Netherlands is tested; other countries are experi
 - The frontend only opens an external step with an absolute address, hence `HA-Frontend-Base` in `web.py`.
 - Offers and stores are public: no token, only `Accept-Language`. Use `nl`; `nl-NL` gives English names. Worked for one
   store in each of the 30 countries (2026-12-22).
+- Ardia does not accept the bookmark (2026-12-22): a normal link can be dragged there, a `javascript:` link cannot.
 - Entries made before 0.2.0 have no country; they mean NL.
 
 ## Tests
@@ -66,6 +67,8 @@ uv pip install --python .venv/bin/python "$(grep -h '^habluetooth==' .venv/lib/p
 GitHub runs the tests, hassfest and the HACS check on every push and every week, always with the newest Home
 Assistant test package. Low maintenance is a goal: there are no dependencies, so no Renovate or Dependabot. For a release: raise `version` in
 `manifest.json`, push, wait for green, then `gh release create vX.Y.Z --generate-notes`. Users only get released versions.
+
+`docs/agent-setup.md` is for agents that install this for someone. Keep it in step with `config_flow.py`.
 
 Keep the README short and in plain English: install, what you get, privacy.
 

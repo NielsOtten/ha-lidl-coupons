@@ -147,6 +147,9 @@
     },
     "exchange_unknown": {
       "message": "It is unclear whether the exchange went through. Check the Lidl Plus app before you try again."
+    },
+    "not_activated": {
+      "message": "The coupons were not activated, or only some of them. Please try again later."
     }
   }
 }

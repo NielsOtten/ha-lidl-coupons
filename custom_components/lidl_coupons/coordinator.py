@@ -76,7 +76,8 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
         self._refused = False
         self._failing_since: dict[str, datetime] = {}
         self._store: str | None = None
-        self.chosen: str | None = None
+        self._activation_failed = False
+        self.chosen: Reward | None = None
         self._forget_choice: CALLBACK_TYPE | None = None
         self.client = LidlClient(
             async_get_clientsession(hass),
@@ -105,6 +106,10 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
         """Activate everything that can be activated, also when automatic is off."""
         self._activate_once = True
         await self.async_refresh()
+        if not self.last_update_success or self._activation_failed:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="not_activated"
+            )
 
     @callback
     def stopped(self, part: str) -> None:
@@ -122,8 +127,10 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
         if self._forget_choice:
             self._forget_choice()
             self._forget_choice = None
-        self.chosen = option
-        if option:
+        points = self.data.points if self.data else None
+        # Keep the reward itself: after a refresh a label can mean another one.
+        self.chosen = points.options().get(option) if points and option else None
+        if self.chosen:
 
             @callback
             def forget(_now: datetime) -> None:
@@ -137,7 +144,7 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
     def chosen_reward(self) -> Reward | None:
         """Return the chosen reward, if it can still be exchanged."""
         points = self.data.points
-        return points.options().get(self.chosen) if points and self.chosen else None
+        return self.chosen if points and self.chosen in points.rewards else None
 
     async def async_shutdown(self) -> None:
         """Stop the timer too."""
@@ -169,13 +176,14 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
             await self.client.exchange_reward(reward, store)
         except LidlError as err:
             # A clear refusal costs nothing. After a timeout nobody knows.
-            refused = err.status is not None and 400 <= err.status < 500
+            rejected = err.status is not None and 400 <= err.status < 500
+            if not err.refused:
+                await self.async_request_refresh()
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
-                translation_key="not_exchanged" if refused else "exchange_unknown",
+                translation_key="not_exchanged" if rejected else "exchange_unknown",
             ) from err
-        finally:
-            await self.async_request_refresh()
+        await self.async_request_refresh()
 
     async def _newest(self, year: list[dict[str, Any]]) -> dict[str, Any] | None:
         """Return the newest receipt. In January that can be one of last year."""
@@ -215,38 +223,64 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
             )
 
     async def _async_update_data(self) -> LidlData:
-        activate = self.is_on(CONF_AUTO_ACTIVATE) or self._activate_once
-        self._activate_once = False
-        self._refused = False
+        # The first time only read, so that Home Assistant does not wait for activations.
+        activate = self._activate_once or (
+            self.is_on(CONF_AUTO_ACTIVATE) and self.data is not None
+        )
+        self._activate_once = self._activation_failed = self._refused = False
+        self._store = None  # the store follows the newest receipt
         try:
             coupons = await self.client.coupons()
             works = True
-            if activate and any(can_activate(c) for c in coupons):
-                works = await self._activate(coupons) > 0
-                if works:
-                    coupons = await self.client.coupons()  # show what Lidl confirms
+            if activate:
+                done, failed = await self._activate(coupons)
+                self._activation_failed = self._refused or (failed > 0 and not done)
+                # One stubborn coupon does not mean that Lidl changed something.
+                works = done > 0 or failed < 2
+                if done:
+                    coupons = await self._confirmed(coupons)
+            active = [_show(c) for c in coupons if is_active(c)]
+            available = [_show(c) for c in coupons if can_activate(c)]
             self._report("coupons", works)
-            receipts = await self._optional(CONF_RECEIPTS, self._receipts)
-            points = await self._optional(CONF_POINTS, self._points)
-            offers = await self._optional(CONF_OFFERS, self._offers)
+            parts = {
+                part: await self._optional(part, read)
+                for part, read in (
+                    (CONF_RECEIPTS, self._receipts),
+                    (CONF_POINTS, self._points),
+                    (CONF_OFFERS, self._offers),
+                )
+            }
         except LidlAuthError as err:
             raise ConfigEntryAuthFailed(str(err)) from err
         except LidlError as err:
             self._report("coupons", False)
             raise UpdateFailed(str(err)) from err
-        return LidlData(
-            active=[_show(c) for c in coupons if is_active(c)],
-            available=[_show(c) for c in coupons if can_activate(c)],
-            receipts=receipts,
-            points=points,
-            offers=offers,
-        )
+        except SHAPE_ERRORS as err:
+            self._report("coupons", False)
+            raise UpdateFailed(
+                f"unknown shape of the coupons ({type(err).__name__})"
+            ) from err
+        # A switch can be turned off while its part is being read.
+        parts = {part: value if self.is_on(part) else None for part, value in parts.items()}
+        return LidlData(active, available, **parts)
 
-    async def _optional[T](self, part: str, read: Callable[[], Awaitable[T]]) -> T | None:
+    async def _confirmed(self, coupons: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Show what Lidl confirms. If it cannot be asked, keep the list we have."""
+        if self._refused:
+            return coupons
+        try:
+            return await self.client.coupons()
+        except LidlAuthError:
+            raise
+        except LidlError as err:
+            self._refused = err.refused
+            return coupons
+
+    async def _optional(self, part: str, read: Callable[[], Awaitable[Any]]) -> Any:
         """Read an optional part. A problem here must not stop the coupons."""
         if not self.is_on(part):
             return None
-        old: T | None = getattr(self.data, part) if self.data else None
+        old = getattr(self.data, part) if self.data else None
         if self._refused:
             return old  # wait for the next round
         try:
@@ -261,7 +295,7 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
         else:
             self._report(part, True)
             return result
-        self._report(part, False)
+        self._report(part, not self.is_on(part))
         return old
 
     async def _points(self) -> Points:
@@ -291,20 +325,24 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
             last=details,
             spent_this_month=month_sum(year, "totalAmount", now),
             saved_this_month=month_sum(year, "savings", now),
+            month=dt_util.start_of_local_day(now).replace(day=1),
         )
 
-    async def _activate(self, coupons: list[dict[str, Any]]) -> int:
-        done = 0
+    async def _activate(self, coupons: list[dict[str, Any]]) -> tuple[int, int]:
+        """Return how many coupons were activated, and how many were not."""
+        done = failed = 0
         for coupon in [c for c in coupons if can_activate(c)][:MAX_PER_RUN]:
             try:
                 await self.client.activate(str(coupon["id"]))
+                coupon["isActivated"] = True
                 done += 1
             except LidlAuthError:
                 raise
             except LidlError as err:
                 _LOGGER.warning("Could not activate a coupon: %s", err)
+                failed += 1
                 if err.refused:
                     self._refused = True
                     break
             await asyncio.sleep(PAUSE)
-        return done
+        return done, failed

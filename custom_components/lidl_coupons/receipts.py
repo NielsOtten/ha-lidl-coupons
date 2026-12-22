@@ -78,6 +78,7 @@ class Receipts:
     last: dict[str, Any]
     spent_this_month: float
     saved_this_month: float
+    month: datetime
 
 
 def local_time(text: str) -> datetime:
