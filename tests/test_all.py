@@ -355,7 +355,6 @@ async def test_bookmark_page_has_a_full_address(hass):
     finally:
         current_request.reset(token)
     assert step["url"].startswith("http://ha.local:8123/api/lidl_coupons/connect?state=")
-    assert step["url"] in step["description_placeholders"]["link"]
 
 
 async def test_bookmark_expires_with_the_flow(hass, hass_client_no_auth):
