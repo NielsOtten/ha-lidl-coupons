@@ -12,7 +12,8 @@ receipts. Unofficial. Only the Netherlands is tested; other countries are experi
 - **Only contact hosts in `ALLOWED_HOSTS`** (`api.py`), over https and without following redirects. A new host also
   goes in the privacy section of the README.
 - **Receipts stay opt-in**, and payment details, barcodes and addresses are not kept.
-- **Points stay opt-in, and are never exchanged automatically.** An exchange needs a choice and a press, checks the price
+- **Points stay opt-in, and are never exchanged automatically.** Without the option `exchange` (off by default) the list and
+  the button do not exist. An exchange needs a choice and a press, checks the price
   first, and is never retried. Only show facts from Lidl: no calculated values such as what a point is worth.
 - **Be gentle with Lidl:** stop on 401, 403 and 429, and keep the pause between activations.
 - When unsure whether a coupon can be activated, leave it alone.

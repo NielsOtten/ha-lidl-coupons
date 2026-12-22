@@ -7,7 +7,8 @@ The person only has to sign in at Lidl, once, on a computer.
 
 - **Never ask for the Lidl username, password, callback address or a token.** The person signs in on Lidl's own site.
 - Ask before you restart Home Assistant.
-- Never press **Exchange points for the reward**: it spends real points.
+- Never turn on *Allow exchanging points* (`exchange`) yourself, and never press **Exchange points for the reward**: it
+  spends real points.
 - Never copy a sign-in token from another program. Lidl replaces it on every use, so sharing one breaks both.
 
 ## 1. Install
@@ -45,7 +46,7 @@ Do not restart Home Assistant in between: that ends the sign-in.
 | Activate by itself | On by default, nothing to do |
 | Activate only at a chosen moment | Turn off the switch `auto_activate`, press the button `activate` in an automation |
 | Receipts, points, offers | Turn on the switches `receipts`, `points`, `offers`. Ask first: they are off for privacy |
-| Offers of another store | Options flow of the integration, field `store` (such as `NL0001`) |
+| Offers of another store | Options flow of the integration, field `store` (such as `NL0001`); keep `exchange` as it is |
 
 Entity names follow the language of Home Assistant. Find them in the entity registry by platform `lidl_coupons`; the
 `unique_id` ends in the names used above.

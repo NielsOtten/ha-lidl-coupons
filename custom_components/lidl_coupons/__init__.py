@@ -2,8 +2,9 @@
 
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 
-from .const import CONF_AUTO_ACTIVATE
+from .const import CONF_AUTO_ACTIVATE, CONF_EXCHANGE, DOMAIN
 from .coordinator import LidlConfigEntry, LidlCoordinator
 
 PLATFORMS = [Platform.BUTTON, Platform.SELECT, Platform.SENSOR, Platform.SWITCH]
@@ -14,6 +15,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: LidlConfigEntry) -> bool
     coordinator = LidlCoordinator(hass, entry)
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
+    if not coordinator.is_on(CONF_EXCHANGE):
+        registry = er.async_get(hass)
+        for platform, key in ((Platform.SELECT, "reward"), (Platform.BUTTON, "exchange")):
+            unique_id = f"{entry.entry_id}_{key}"
+            if entity_id := registry.async_get_entity_id(platform, DOMAIN, unique_id):
+                registry.async_remove(entity_id)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     if coordinator.data.available and coordinator.is_on(CONF_AUTO_ACTIVATE):
         # Many coupons take a while, so do not keep Home Assistant waiting.

@@ -4,6 +4,7 @@ from homeassistant.components.button import ButtonEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .const import CONF_EXCHANGE
 from .coordinator import LidlConfigEntry
 from .entity import LidlEntity
 
@@ -14,12 +15,9 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up the buttons."""
-    async_add_entities(
-        [
-            LidlButton(entry.runtime_data, "activate"),
-            LidlExchangeButton(entry.runtime_data, "exchange"),
-        ]
-    )
+    async_add_entities([LidlButton(entry.runtime_data, "activate")])
+    if entry.runtime_data.is_on(CONF_EXCHANGE):
+        async_add_entities([LidlExchangeButton(entry.runtime_data, "exchange")])
 
 
 class LidlButton(LidlEntity, ButtonEntity):

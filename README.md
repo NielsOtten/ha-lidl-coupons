@@ -63,7 +63,7 @@ The address works once. Do not share it: response headers can also contain your 
 | **Available rewards** | How many you can get now, with the full list and prices in points |
 | **Fetch offers** | Switch, off by default |
 | **Offers** | How many are valid now, with the full list: price, old price, discount, dates and picture |
-| **Reward** and **Exchange points for the reward** | Choose a reward, then press the button |
+| **Reward** and **Exchange points for the reward** | Only if you allow it, see below |
 
 Coupons for other stores, for the web shop, or that need a choice in the app are left alone.
 Articles on a receipt are only shown if they add up to the total.
@@ -76,7 +76,10 @@ Offers come from the store of your latest receipt. For another store, choose **C
 
 ### Exchanging points
 
-Choosing a reward costs nothing. **Pressing the button spends your points.** Lidl then gives you a coupon that is valid
+This is off by default. To use it, choose **Configure** on the integration and turn on *Allow exchanging points*. You then
+get a list of rewards and a button.
+
+Choosing a reward costs nothing. **Pressing the button spends your points at once, without asking again.** Lidl then gives you a coupon that is valid
 for 14 days; if you do not use it in time, the points are gone. A choice is forgotten after 10 minutes, and nothing is
 exchanged if the price changed. The integration never exchanges points by itself.
 

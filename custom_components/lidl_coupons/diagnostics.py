@@ -6,7 +6,7 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_STORE, SETTINGS, locale_of
+from .const import CONF_EXCHANGE, CONF_STORE, SETTINGS, locale_of
 from .coordinator import LidlConfigEntry
 
 
@@ -21,6 +21,7 @@ async def async_get_config_entry_diagnostics(
         "country": country,
         "language": language,
         "switches": {key: coordinator.is_on(key) for key in SETTINGS},
+        "exchange_allowed": coordinator.is_on(CONF_EXCHANGE),
         "store_chosen": CONF_STORE in entry.options,
         "last_update_success": coordinator.last_update_success,
         "problems": coordinator.problems,

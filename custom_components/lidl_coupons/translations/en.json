@@ -46,10 +46,14 @@
   "options": {
     "step": {
       "init": {
-        "title": "Store for the offers",
-        "description": "Type your town or street to search. Leave empty to use the store of your latest receipt.",
+        "title": "Settings",
+        "description": "Offers come from the store you choose here. Type your town or street to search. Leave empty to use the store of your latest receipt.",
         "data": {
-          "store": "Store"
+          "store": "Store",
+          "exchange": "Allow exchanging points"
+        },
+        "data_description": {
+          "exchange": "Adds a list of rewards and a button. Pressing that button spends real points straight away, without asking again. This cannot be undone here."
         }
       }
     },

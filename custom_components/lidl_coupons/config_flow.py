@@ -29,6 +29,7 @@ from homeassistant.helpers.selector import (
 from .api import SHAPE_ERRORS, LidlClient, LidlError, Login
 from .const import (
     CONF_CALLBACK,
+    CONF_EXCHANGE,
     CONF_REFRESH_TOKEN,
     CONF_STORE,
     COUNTRIES,
@@ -166,7 +167,7 @@ class LidlConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class LidlOptionsFlow(OptionsFlowWithReload):
-    """Choose the store for the offers."""
+    """Choose the store for the offers, and whether points can be exchanged."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -193,7 +194,8 @@ class LidlOptionsFlow(OptionsFlowWithReload):
                         options=sorted(stores, key=lambda store: store["label"]),
                         mode=SelectSelectorMode.DROPDOWN,
                     )
-                )
+                ),
+                vol.Required(CONF_EXCHANGE, default=False): bool,
             }
         )
         return self.async_show_form(

@@ -4,7 +4,7 @@ from homeassistant.components.select import SelectEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import CONF_POINTS
+from .const import CONF_EXCHANGE, CONF_POINTS
 from .coordinator import LidlConfigEntry
 from .entity import LidlPartEntity
 
@@ -15,7 +15,8 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up the select."""
-    async_add_entities([LidlRewardSelect(entry.runtime_data, "reward")])
+    if entry.runtime_data.is_on(CONF_EXCHANGE):
+        async_add_entities([LidlRewardSelect(entry.runtime_data, "reward")])
 
 
 class LidlRewardSelect(LidlPartEntity, SelectEntity):

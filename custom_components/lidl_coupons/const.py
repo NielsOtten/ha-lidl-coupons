@@ -13,6 +13,7 @@ CONF_RECEIPTS = "receipts"
 CONF_POINTS = "points"
 CONF_OFFERS = "offers"
 CONF_STORE = "store"
+CONF_EXCHANGE = "exchange"  # off: spending points must be a deliberate choice
 SETTINGS = (CONF_AUTO_ACTIVATE, CONF_RECEIPTS, CONF_POINTS, CONF_OFFERS)
 CONF_CALLBACK = "callback_url"
 

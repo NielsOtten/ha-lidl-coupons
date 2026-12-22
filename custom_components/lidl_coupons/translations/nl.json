@@ -46,10 +46,14 @@
   "options": {
     "step": {
       "init": {
-        "title": "Winkel voor de aanbiedingen",
-        "description": "Typ je plaats of straat om te zoeken. Laat leeg om de winkel van je laatste kassabon te gebruiken.",
+        "title": "Instellingen",
+        "description": "De aanbiedingen komen van de winkel die je hier kiest. Typ je plaats of straat om te zoeken. Laat leeg om de winkel van je laatste kassabon te gebruiken.",
         "data": {
-          "store": "Winkel"
+          "store": "Winkel",
+          "exchange": "Punten inwisselen toestaan"
+        },
+        "data_description": {
+          "exchange": "Voegt een keuzelijst met beloningen en een knop toe. Die knop geeft meteen echte punten uit, zonder nog iets te vragen. Terugdraaien kan hier niet."
         }
       }
     },

@@ -16,7 +16,7 @@ from custom_components.lidl_coupons.const import DOMAIN
 from custom_components.lidl_coupons.rules import can_activate
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.http import current_request
 from homeassistant.setup import async_setup_component
@@ -419,7 +419,7 @@ async def test_points_are_off_by_default(hass, aioclient_mock):
 async def test_points_and_rewards(hass, aioclient_mock):
     lidl(aioclient_mock, [])
     points(aioclient_mock, PAGES)
-    await setup(hass, points=True)
+    await setup(hass, exchange=True, points=True)
     state = hass.states.get("sensor.lidl_coupons_points")
     assert state.state == "500" and state.attributes["upcoming"] == 24
     state = hass.states.get("sensor.lidl_coupons_available_rewards")
@@ -433,7 +433,7 @@ async def test_exchange_once(hass, aioclient_mock):
     lidl(aioclient_mock, [])
     points(aioclient_mock, PAGES)
     aioclient_mock.post(f"{EXCHANGE}R1?storeId=NL0001")
-    entry = await setup(hass, points=True)
+    entry = await setup(hass, exchange=True, points=True)
     assert hass.states.get(EXCHANGE_BUTTON).state == "unavailable"
     await choose(hass)
     assert exchanges(aioclient_mock) == []  # choosing costs nothing
@@ -449,7 +449,7 @@ async def test_exchange_once(hass, aioclient_mock):
 async def test_no_exchange_when_reward_changed(hass, aioclient_mock, change):
     lidl(aioclient_mock, [])
     points(aioclient_mock, PAGES)
-    await setup(hass, points=True)
+    await setup(hass, exchange=True, points=True)
     await choose(hass)
     aioclient_mock.clear_requests()
     lidl(aioclient_mock, [])
@@ -467,7 +467,7 @@ async def test_failed_exchange_is_not_repeated(hass, aioclient_mock, answer, key
     lidl(aioclient_mock, [])
     points(aioclient_mock, PAGES)
     aioclient_mock.post(f"{EXCHANGE}R1?storeId=NL0001", **answer)
-    await setup(hass, points=True)
+    await setup(hass, exchange=True, points=True)
     await choose(hass)
     with pytest.raises(HomeAssistantError) as err:
         await press(hass)
@@ -478,7 +478,7 @@ async def test_failed_exchange_is_not_repeated(hass, aioclient_mock, answer, key
 async def test_choice_is_forgotten(hass, aioclient_mock, freezer):
     lidl(aioclient_mock, [])
     points(aioclient_mock, PAGES)
-    await setup(hass, points=True)
+    await setup(hass, exchange=True, points=True)
     await choose(hass)
     assert hass.states.get(SELECT).state == "Prei (40)"
     freezer.tick(601)
@@ -566,12 +566,13 @@ async def test_choose_store(hass, aioclient_mock):
     form = await hass.config_entries.options.async_init(entry.entry_id)
     choices = next(iter(form["data_schema"].schema.values())).config["options"]
     assert choices[0] == {"value": "NL0002", "label": "Dorp, Straat 1, 1234 AB"}
-    await hass.config_entries.options.async_configure(form["flow_id"], {"store": "NL0002"})
-    assert entry.options == {"offers": True, "points": False, "store": "NL0002"}
+    await hass.config_entries.options.async_configure(form["flow_id"], {"store": "NL0002", "exchange": True})
+    assert entry.options == {"offers": True, "points": False, "store": "NL0002", "exchange": True}
     form = await hass.config_entries.options.async_init(entry.entry_id)
     await hass.config_entries.options.async_configure(form["flow_id"], {})
     await hass.async_block_till_done()
     assert "store" not in entry.options and entry.options["offers"] is True
+    assert entry.options["exchange"] is False
 
 
 async def test_no_stores_when_lidl_is_away(hass, aioclient_mock):
@@ -606,7 +607,7 @@ async def test_a_refusal_stops_the_rest(hass, aioclient_mock):
 async def test_choice_ends_when_the_reward_is_gone(hass, aioclient_mock):
     lidl(aioclient_mock, [])
     points(aioclient_mock, PAGES)
-    entry = await setup(hass, points=True)
+    entry = await setup(hass, exchange=True, points=True)
     await choose(hass)
     assert hass.states.get(EXCHANGE_BUTTON).state != "unavailable"
     aioclient_mock.clear_requests()
@@ -635,7 +636,7 @@ async def test_one_stubborn_coupon_is_not_a_problem(hass, aioclient_mock, freeze
 async def test_choice_does_not_move_to_a_namesake(hass, aioclient_mock):
     lidl(aioclient_mock, [])
     points(aioclient_mock, PAGES)
-    entry = await setup(hass, points=True)
+    entry = await setup(hass, exchange=True, points=True)
     await choose(hass)  # R1; R3 has the same name and price
     aioclient_mock.clear_requests()
     lidl(aioclient_mock, [])
@@ -707,3 +708,17 @@ async def test_month_belongs_to_the_amount(hass, aioclient_mock, freezer):
     entry.runtime_data.async_update_listeners()
     state = hass.states.get("sensor.lidl_coupons_spent_this_month")
     assert state.state == "3.46" and state.attributes["last_reset"].startswith("2026-12-01")
+
+
+async def test_exchanging_is_off_unless_allowed(hass, aioclient_mock):
+    lidl(aioclient_mock, [])
+    points(aioclient_mock, PAGES)
+    entry = await setup(hass, points=True, exchange=True)
+    assert hass.states.get(SELECT) and hass.states.get(EXCHANGE_BUTTON)
+    hass.config_entries.async_update_entry(entry, options={"points": True})
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    registry = er.async_get(hass)
+    for entity_id in (SELECT, EXCHANGE_BUTTON):  # really gone, not just unavailable
+        assert hass.states.get(entity_id) is None and registry.async_get(entity_id) is None
+    assert hass.states.get("sensor.lidl_coupons_points").state == "500"
