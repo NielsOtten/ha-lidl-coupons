@@ -8,6 +8,17 @@
           "country": "Country"
         }
       },
+      "method": {
+        "title": "How do you want to connect?",
+        "description": "You sign in on Lidl's own website. Home Assistant never sees your username or password.",
+        "menu_options": {
+          "bookmark": "With a bookmark (easiest, on a computer)",
+          "login": "Copy an address yourself"
+        }
+      },
+      "bookmark": {
+        "title": "How do you want to connect?"
+      },
       "login": {
         "title": "Lidl Plus",
         "description": "[Sign in on Lidl's own website]({login_url}) and paste the callback address below. Home Assistant never sees your username or password.\n\nThe README explains how to find the address. After setup, store coupons are activated automatically; you can turn that off with the switch.",
@@ -26,7 +37,9 @@
     },
     "abort": {
       "reauth_successful": "Signed in again.",
-      "single_instance_allowed": "Lidl Coupons is already set up."
+      "single_instance_allowed": "Lidl Coupons is already set up.",
+      "invalid_auth": "Lidl refused the code. Please start again.",
+      "cannot_connect": "Lidl is unreachable. Please try again later."
     }
   },
   "entity": {

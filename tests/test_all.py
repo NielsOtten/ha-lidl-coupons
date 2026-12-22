@@ -12,6 +12,7 @@ from custom_components.lidl_coupons.rules import can_activate
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.setup import async_setup_component
 
 LIST = f"{api.COUPONS_URL}/v4/promotionslist"
 SEG = f"{api.SEGMENTS_URL}/NL"
@@ -124,7 +125,8 @@ async def test_expired_sign_in_asks_again(hass, aioclient_mock):
     # Signing in again repairs the same entry.
     aioclient_mock.clear_requests()
     lidl(aioclient_mock, [])
-    form = await hass.config_entries.flow.async_configure(flows[0]["flow_id"])
+    form = await hass.config_entries.flow.async_configure(
+        flows[0]["flow_id"], {"next_step_id": "login"})
     result = await hass.config_entries.flow.async_configure(
         flows[0]["flow_id"], {"callback_url": callback(form)})
     await hass.async_block_till_done()
@@ -139,9 +141,12 @@ async def test_outage_does_not_ask_for_sign_in(hass, aioclient_mock):
     assert hass.config_entries.flow.async_progress() == []
 
 
-async def start(hass, country="NL"):
+async def start(hass, country="NL", method="login"):
     form = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
-    return await hass.config_entries.flow.async_configure(form["flow_id"], {"country": country})
+    menu = await hass.config_entries.flow.async_configure(form["flow_id"], {"country": country})
+    assert menu["type"] == "menu"
+    return await hass.config_entries.flow.async_configure(
+        form["flow_id"], {"next_step_id": method})
 
 
 def callback(form, state=None):
@@ -309,3 +314,34 @@ async def test_reports_when_activation_stops_working(hass, aioclient_mock, freez
     freezer.tick(25 * 3600)
     await entry.runtime_data.async_refresh()
     assert ir.async_get(hass).async_get_issue(DOMAIN, "coupons_problem")
+
+
+async def test_bookmark(hass, aioclient_mock, hass_client_no_auth):
+    lidl(aioclient_mock, [])
+    assert await async_setup_component(hass, "http", {})
+    step = await start(hass, method="bookmark")
+    assert step["type"] == "external"
+    browser = await hass_client_no_auth()
+    page = await browser.get(step["url"])
+    text = await page.text()
+    assert page.status == 200 and "accounts.lidl.com/connect/authorize" in text
+    state = step["url"].split("state=")[1]
+    login = hass.data[DOMAIN][state][1]
+    assert login.verifier not in text  # the secret half never leaves Home Assistant
+    for wrong in ("code=abc", "code=abc&state=other", f"state={state}"):
+        assert (await browser.get(f"/api/lidl_coupons/callback?{wrong}")).status == 404
+    address = f"/api/lidl_coupons/callback?code=abc&state={state}"
+    assert (await browser.get(address)).status == 200
+    assert (await browser.get(address)).status == 404  # works once
+    done = await hass.config_entries.flow.async_configure(step["flow_id"])
+    await hass.async_block_till_done()
+    assert done["type"] == "create_entry"
+    assert done["data"]["refresh_token"] == "new"
+
+
+async def test_bookmark_expires_with_the_flow(hass, hass_client_no_auth):
+    assert await async_setup_component(hass, "http", {})
+    step = await start(hass, method="bookmark")
+    hass.config_entries.flow.async_abort(step["flow_id"])
+    browser = await hass_client_no_auth()
+    assert (await browser.get(step["url"])).status == 404

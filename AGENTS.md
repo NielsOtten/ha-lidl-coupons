@@ -6,7 +6,7 @@ receipts. Unofficial. Only the Netherlands is tested; other countries are experi
 ## Rules
 
 - **Never ask for or handle a Lidl username or password.** Sign-in happens on Lidl's own site (OAuth with PKCE); the
-  integration only receives the one-time callback address.
+  integration only receives a one-time code. The bookmark must never read form fields, cookies or anything else.
 - **Never print, log or commit** tokens, callback addresses, receipts or other personal data. Tests use made-up data.
 - **Keep permissions minimal.** The scope is `openid offline_access lpapis`; do not add `profile` or `lpprofile`.
 - **Only contact hosts in `ALLOWED_HOSTS`** (`api.py`), over https and without following redirects. A new host also
@@ -22,6 +22,8 @@ receipts. Unofficial. Only the Netherlands is tested; other countries are experi
 - `api.py`: sign-in and requests. `rules.py`: which coupons can be activated. `receipts.py`: receipt parser.
 - `coordinator.py`: refresh every 6 hours, activation, receipts. A receipt problem must never stop the coupons.
   Problems that last a day become a repair message, because the tests cannot see changes at Lidl.
+- `web.py`: page with the sign-in bookmark, and the address that receives its code (both without login, so they only
+  accept the random state of a running sign-in).
 - `config_flow.py`: country, sign-in and signing in again. `sensor.py`, `switch.py`, `button.py`: entities.
 - Texts: keep `strings.json` and `translations/en.json` the same, and update `translations/nl.json` too.
 
@@ -34,8 +36,9 @@ receipts. Unofficial. Only the Netherlands is tested; other countries are experi
 - Receipt times end in `+00:00` but are local store time.
 - Receipt articles come from HTML; one line is split over several spans with the same id. Discount lines ("Lidl Plus
   korting", "In prijs verlaagd") belong to the article above. Articles are only shown if they add up to the total.
-- Sign-in cannot be made fully automatic without a browser extension: the redirect address belongs to the phone app, and
-  Lidl refuses device-code sign-in for this client (`unauthorized_client`, checked 2026-12-22).
+- The normal answer goes to the phone app's address, which a browser cannot open. With `response_mode=form_post` Lidl
+  returns the same code in a web page. The bookmark (`web.py`) reads it with a same-origin request on
+  `accounts.lidl.com`. Device-code sign-in is refused (`unauthorized_client`, checked 2026-12-22).
 - Entries made before 0.2.0 have no country; they mean NL.
 
 ## Tests

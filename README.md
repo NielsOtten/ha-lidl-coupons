@@ -17,8 +17,17 @@ Unofficial and not connected to Lidl. Tested in the Netherlands; other Lidl Plus
 
 ### Sign in
 
-You do this once. You sign in on Lidl's own site and give Home Assistant the address it sends you to afterwards. That
-address is meant for the phone app, so a browser cannot open it and you have to copy it. Use a computer:
+You do this once, on a computer. Choose **With a bookmark** and follow the page that opens:
+
+1. Drag the button to your bookmarks bar.
+2. Open Lidl's website and click the bookmark. If Lidl asks you to sign in, do so and click the bookmark again.
+
+That is all. The bookmark only passes on a one-time code; it does not read your password. You can delete it afterwards.
+
+<details>
+<summary>Does the bookmark not work?</summary>
+
+Choose **Copy an address yourself**. The address is meant for the phone app, so your browser cannot open it.
 
 1. Open an empty browser tab, press F12, choose **Network** and tick **Preserve log**.
 2. In that tab, open the sign-in link that Home Assistant shows, and sign in. The page then seems to do nothing.
@@ -26,6 +35,7 @@ address is meant for the phone app, so a browser cannot open it and you have to 
 4. Copy that address, or simply all response headers, into Home Assistant. It picks out the address itself.
 
 The address works once. Do not share it: response headers can also contain your Lidl cookies.
+</details>
 
 ## What you get
 

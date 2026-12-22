@@ -8,6 +8,17 @@
           "country": "Land"
         }
       },
+      "method": {
+        "title": "Hoe wil je koppelen?",
+        "description": "Je logt in op de website van Lidl zelf. Home Assistant ziet je gebruikersnaam en wachtwoord nooit.",
+        "menu_options": {
+          "bookmark": "Met een bladwijzer (makkelijkst, op een computer)",
+          "login": "Zelf een adres kopiëren"
+        }
+      },
+      "bookmark": {
+        "title": "Hoe wil je koppelen?"
+      },
       "login": {
         "title": "Lidl Plus",
         "description": "[Log in op de website van Lidl zelf]({login_url}) en plak hieronder het callback-adres. Home Assistant ziet je gebruikersnaam en wachtwoord nooit.\n\nIn de README staat hoe je het adres vindt. Daarna gaan winkelcoupons vanzelf aan; dat kun je uitzetten met de schakelaar.",
@@ -26,7 +37,9 @@
     },
     "abort": {
       "reauth_successful": "Opnieuw ingelogd.",
-      "single_instance_allowed": "Lidl Coupons is al ingesteld."
+      "single_instance_allowed": "Lidl Coupons is al ingesteld.",
+      "invalid_auth": "Lidl weigerde de code. Begin opnieuw.",
+      "cannot_connect": "Lidl is niet bereikbaar. Probeer het later opnieuw."
     }
   },
   "entity": {
