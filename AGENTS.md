@@ -49,7 +49,8 @@ receipts. Unofficial. Only the Netherlands is tested; other countries are experi
 - The frontend only opens an external step with an absolute address, hence `HA-Frontend-Base` in `web.py`.
 - Offers and stores are public: no token, only `Accept-Language`. Use `nl`; `nl-NL` gives English names. Worked for one
   store in each of the 30 countries (2026-12-22).
-- Ardia does not accept the bookmark (2026-12-22): a normal link can be dragged there, a `javascript:` link cannot.
+- In the browser Ardia the bookmark cannot be dragged, but it works when its link is pasted into a new bookmark
+  (confirmed with a real sign-in, 2026-12-22).
 - Entries made before 0.2.0 have no country; they mean NL.
 
 ## Tests

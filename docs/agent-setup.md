@@ -31,8 +31,8 @@ the person's browser reaches Home Assistant. Without it you get a path instead o
 1. `POST /api/config/config_entries/flow` with `{"handler": "lidl_coupons"}`. Remember the `flow_id`.
 2. `POST …/flow/<flow_id>` with `{"country": "NL"}` (the country of the Lidl Plus account).
 3. `POST …/flow/<flow_id>` with `{"next_step_id": "bookmark"}`. The answer has a `url`.
-4. Give that `url` to the person. The page explains the three steps. Use Chrome, Edge, Firefox or Safari: some other
-   browsers do not accept this kind of bookmark.
+4. Give that `url` to the person. The page explains the three steps. In some browsers the button cannot be
+   dragged; then the person copies its link and pastes it as the address (URL, not the name) of a new bookmark.
 5. When the person is done, `POST …/flow/<flow_id>` with `{}`. `create_entry` means connected. `external` means that the
    person is not done yet. On `abort`, start again at 1.
 

@@ -27,9 +27,10 @@ Do you use an AI agent? Give it [these instructions](docs/agent-setup.md).
 
 ### Sign in
 
-You do this once, on a computer, in Chrome, Edge, Firefox or Safari. Choose **With a bookmark** and follow the page that opens:
+You do this once, on a computer. Choose **With a bookmark** and follow the page that opens:
 
-1. Drag the button to your bookmarks bar.
+1. Drag the button to your bookmarks bar. If that does not work, copy its link and use it as the address of a new
+   bookmark.
 2. Open Lidl's website and click the bookmark. If Lidl asks you to sign in, do so and click the bookmark again.
 
 That is all. The bookmark only passes on a one-time code; it does not read your password. You can delete it afterwards.
