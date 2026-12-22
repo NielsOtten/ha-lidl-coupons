@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 import logging
 from typing import Any
 
@@ -17,8 +17,9 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
+from homeassistant.util.hass_dict import HassKey
 
-from .api import SHAPE_ERRORS, LidlAuthError, LidlClient, LidlError
+from .api import SHAPE_ERRORS, LidlAuthError, LidlClient, LidlError, LidlUnreachable
 from .const import (
     CHOICE_SECONDS,
     CONF_AUTO_ACTIVATE,
@@ -28,8 +29,11 @@ from .const import (
     CONF_REFRESH_TOKEN,
     CONF_STORE,
     DOMAIN,
+    MAX_FAILURES,
     MAX_PER_RUN,
+    PARTS,
     REPORT_AFTER,
+    RETRY_SETUP,
     UPDATE_INTERVAL,
     locale_of,
 )
@@ -42,6 +46,31 @@ _LOGGER = logging.getLogger(__name__)
 PAUSE = 1
 
 type LidlConfigEntry = ConfigEntry[LidlCoordinator]
+
+
+@dataclass
+class Trouble:
+    """What must be remembered while Home Assistant keeps retrying the setup."""
+
+    failing_since: dict[str, datetime] = field(default_factory=dict)
+    not_before: datetime | None = None
+
+
+# By entry id. Every setup attempt makes a new coordinator, so this lives outside it.
+TROUBLE: HassKey[dict[str, Trouble]] = HassKey(f"{DOMAIN}_trouble")
+
+
+@callback
+def async_forget_trouble(hass: HomeAssistant, entry: LidlConfigEntry) -> None:
+    """Start with a clean slate."""
+    hass.data.get(TROUBLE, {}).pop(entry.entry_id, None)
+
+
+@callback
+def async_delete_issues(hass: HomeAssistant) -> None:
+    """Delete all repair messages."""
+    for part in PARTS:
+        ir.async_delete_issue(hass, DOMAIN, f"{part}_problem")
 
 
 @dataclass
@@ -74,7 +103,10 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
         )
         self._activate_once = False
         self._refused = False
-        self._failing_since: dict[str, datetime] = {}
+        self._trouble = hass.data.setdefault(TROUBLE, {}).setdefault(
+            entry.entry_id, Trouble()
+        )
+        self._failing_since = self._trouble.failing_since
         self._store: str | None = None
         self._activation_failed = False
         self.chosen: Reward | None = None
@@ -222,7 +254,19 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
                 learn_more_url="https://github.com/NielsOtten/ha-lidl-coupons/issues",
             )
 
+    @callback
+    def _coupons_failed(self, wait: timedelta | None) -> None:
+        """Without data Home Assistant retries within minutes: too often for Lidl."""
+        self._report("coupons", False)
+        if self.data is None and wait:
+            self._trouble.not_before = dt_util.utcnow() + wait
+
     async def _async_update_data(self) -> LidlData:
+        not_before = self._trouble.not_before
+        if self.data is None and not_before and dt_util.utcnow() < not_before:
+            self._report("coupons", False)
+            raise UpdateFailed(f"not asking Lidl again before {not_before.isoformat()}")
+        self._trouble.not_before = None
         # The first time only read, so that Home Assistant does not wait for activations.
         activate = self._activate_once or (
             self.is_on(CONF_AUTO_ACTIVATE) and self.data is not None
@@ -252,11 +296,14 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
             }
         except LidlAuthError as err:
             raise ConfigEntryAuthFailed(str(err)) from err
+        except LidlUnreachable as err:
+            self._coupons_failed(None)
+            raise UpdateFailed(str(err)) from err
         except LidlError as err:
-            self._report("coupons", False)
+            self._coupons_failed(UPDATE_INTERVAL if err.refused else RETRY_SETUP)
             raise UpdateFailed(str(err)) from err
         except SHAPE_ERRORS as err:
-            self._report("coupons", False)
+            self._coupons_failed(RETRY_SETUP)
             raise UpdateFailed(
                 f"unknown shape of the coupons ({type(err).__name__})"
             ) from err
@@ -283,15 +330,17 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
         old = getattr(self.data, part) if self.data else None
         if self._refused:
             return old  # wait for the next round
+        # Warn once, not every round.
+        level = logging.DEBUG if part in self._failing_since else logging.WARNING
         try:
             result = await read()
         except LidlAuthError:
             raise
         except LidlError as err:
-            _LOGGER.warning("Could not read the %s: %s", part, err)
+            _LOGGER.log(level, "Could not read the %s: %s", part, err)
             self._refused = err.refused
         except SHAPE_ERRORS as err:
-            _LOGGER.warning("Unknown shape of the %s (%s)", part, type(err).__name__)
+            _LOGGER.log(level, "Unknown shape of the %s (%s)", part, type(err).__name__)
         else:
             self._report(part, True)
             return result
@@ -330,19 +379,21 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
 
     async def _activate(self, coupons: list[dict[str, Any]]) -> tuple[int, int]:
         """Return how many coupons were activated, and how many were not."""
-        done = failed = 0
+        done = failed = in_a_row = 0
         for coupon in [c for c in coupons if can_activate(c)][:MAX_PER_RUN]:
             try:
                 await self.client.activate(str(coupon["id"]))
                 coupon["isActivated"] = True
                 done += 1
+                in_a_row = 0
             except LidlAuthError:
                 raise
             except LidlError as err:
                 _LOGGER.warning("Could not activate a coupon: %s", err)
                 failed += 1
-                if err.refused:
-                    self._refused = True
+                in_a_row += 1
+                self._refused = err.refused
+                if err.refused or in_a_row >= MAX_FAILURES:
                     break
             await asyncio.sleep(PAUSE)
         return done, failed

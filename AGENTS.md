@@ -15,7 +15,10 @@ receipts. Unofficial. Only the Netherlands is tested; other countries are experi
 - **Points stay opt-in, and are never exchanged automatically.** Without the option `exchange` (off by default) the list and
   the button do not exist. An exchange needs a choice and a press, checks the price
   first, and is never retried. Only show facts from Lidl: no calculated values such as what a point is worth.
-- **Be gentle with Lidl:** stop on 401, 403 and 429, and keep the pause between activations.
+- **Be gentle with Lidl:** stop on 401, 403 and 429, and keep the pause between activations. Stop after 3 failed activations
+  in a row. Home Assistant retries a failed setup within minutes with a new coordinator, so what must survive that is in
+  `hass.data` (`TROUBLE` in `coordinator.py`).
+- **Errors only name the host**, never the path: it can hold the number of a receipt.
 - When unsure whether a coupon can be activated, leave it alone.
 - Everything works with one click and is also usable in the user's own automations (switches, button, sensors).
 - No extra Python requirements without a good reason.
@@ -60,15 +63,15 @@ Nothing in the tests contacts Lidl. Python 3.14 is needed.
 
 ```sh
 uv venv --python 3.14 .venv
-uv pip install --python .venv/bin/python pytest-homeassistant-custom-component
-# The test plugin needs the habluetooth version that Home Assistant pins:
-uv pip install --python .venv/bin/python "$(grep -h '^habluetooth==' .venv/lib/python3.14/site-packages/homeassistant/package_constraints.txt)"
+uv pip install --python .venv/bin/python 'pytest-homeassistant[bluetooth]'
 .venv/bin/python -m pytest -q
 ```
 
-GitHub runs the tests, hassfest and the HACS check on every push and every week, always with the newest Home
-Assistant test package. Low maintenance is a goal: there are no dependencies, so no Renovate or Dependabot. For a release: raise `version` in
-`manifest.json`, push, wait for green, then `gh release create vX.Y.Z --generate-notes`. Users only get released versions.
+GitHub runs the tests, hassfest and the HACS check on every push to `main` and every week, always with the newest
+Home Assistant. Low maintenance is a goal: there are no dependencies, so no Renovate or Dependabot.
+
+**Release:** raise `version` in `manifest.json` and push to `main`. When all checks pass GitHub makes the release. A version
+with a `b` in it (`1.0.0b1`) becomes a pre-release. Users only get released versions.
 
 `docs/agent-setup.md` is for agents that install this for someone. Keep it in step with `config_flow.py`.
 

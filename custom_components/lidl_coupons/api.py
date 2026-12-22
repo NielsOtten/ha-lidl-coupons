@@ -71,6 +71,10 @@ class LidlAuthError(LidlError):
     """The sign-in is no longer valid."""
 
 
+class LidlUnreachable(LidlError):
+    """There was no answer at all, such as when the internet is down."""
+
+
 class Login:
     """One sign-in attempt. The verifier never leaves Home Assistant until the exchange."""
 
@@ -148,15 +152,16 @@ class LidlClient:
                 body = await response.text()
                 status = response.status
         except (aiohttp.ClientError, TimeoutError) as err:
-            raise LidlError(f"Lidl is unreachable ({type(err).__name__})") from None
+            raise LidlUnreachable(f"Lidl is unreachable ({type(err).__name__})") from None
+        # Only name the host: a path can hold the number of a receipt or a store.
         if not 200 <= status < 300:
-            raise LidlError(f"Lidl answered {status} on {parts.path}", status)
+            raise LidlError(f"{parts.hostname} answered {status}", status)
         if not body.strip():
             return None
         try:
             return json.loads(body)
         except ValueError:
-            raise LidlError(f"no JSON on {parts.path}") from None
+            raise LidlError(f"no JSON from {parts.hostname}") from None
 
     async def _token_request(self, fields: dict[str, str]) -> None:
         basic = base64.b64encode(f"{CLIENT_ID}:secret".encode()).decode()
@@ -275,11 +280,17 @@ class LidlClient:
         sections = answer.get("sections") if isinstance(answer, dict) else None
         if not isinstance(sections, list):
             raise LidlError("the coupon list has an unknown shape")
-        return [
+        coupons = [
             {"section": section.get("name"), **coupon}
             for section in sections
             for coupon in section.get("promotions") or []
         ]
+        # Without these checks a renamed field would look like "no coupons".
+        if sections and not any("promotions" in section for section in sections):
+            raise LidlError("the coupon list has an unknown shape")
+        if coupons and not any("id" in c and "isActivated" in c for c in coupons):
+            raise LidlError("the coupons have an unknown shape")
+        return coupons
 
     async def activate(self, coupon_id: str) -> None:
         """Activate one coupon."""

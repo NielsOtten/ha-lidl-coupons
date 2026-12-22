@@ -53,9 +53,12 @@ COUNTRIES = {
 }
 UPDATE_INTERVAL = timedelta(hours=6)
 MAX_PER_RUN = 60
+MAX_FAILURES = 3  # in a row, then try again next time
 MAX_REWARD_PAGES = 30
 CHOICE_SECONDS = 600
+RETRY_SETUP = timedelta(hours=1)  # when Lidl answers, but not with coupons
 REPORT_AFTER = timedelta(hours=24)
+PARTS = ("coupons", CONF_RECEIPTS, CONF_POINTS, CONF_OFFERS)  # can have a problem
 
 
 def language_for(country: str, preferred: str) -> str:

@@ -1,6 +1,7 @@
 name: Validate
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
   schedule:
@@ -18,10 +19,8 @@ jobs:
       # Ask for the newest version by name, so this fails loudly (instead of quietly
       # testing an old Home Assistant) once a newer Python is needed.
       - run: |
-          latest=$(curl -fsS https://pypi.org/pypi/pytest-homeassistant-custom-component/json | jq -r .info.version)
-          pip install -q "pytest-homeassistant-custom-component==$latest"
-          constraints=$(python -c "import homeassistant, pathlib; print(pathlib.Path(homeassistant.__file__).parent / 'package_constraints.txt')")
-          pip install -q "$(grep '^habluetooth==' "$constraints")"
+          latest=$(curl -fsS https://pypi.org/pypi/pytest-homeassistant/json | jq -r .info.version)
+          pip install -q "pytest-homeassistant[bluetooth]==$latest"
       - run: python -m pytest -q
   hassfest:
     runs-on: ubuntu-latest
@@ -34,3 +33,22 @@ jobs:
       - uses: hacs/action@main
         with:
           category: integration
+  release:
+    # A new version in manifest.json becomes a release, but only when all checks pass.
+    needs: [tests, hassfest, hacs]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -er .version custom_components/lidl_coupons/manifest.json)
+          if gh release list --limit 200 --json tagName --jq '.[].tagName' | grep -Fxq "v$version"; then
+            echo "v$version already exists"
+            exit 0
+          fi
+          case "$version" in *b*) beta=--prerelease ;; *) beta= ;; esac
+          gh release create "v$version" --target "$GITHUB_SHA" --generate-notes $beta

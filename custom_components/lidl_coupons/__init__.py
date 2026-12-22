@@ -5,7 +5,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 from .const import CONF_AUTO_ACTIVATE, CONF_EXCHANGE, DOMAIN
-from .coordinator import LidlConfigEntry, LidlCoordinator
+from .coordinator import (
+    LidlConfigEntry,
+    LidlCoordinator,
+    async_delete_issues,
+    async_forget_trouble,
+)
 
 PLATFORMS = [Platform.BUTTON, Platform.SELECT, Platform.SENSOR, Platform.SWITCH]
 
@@ -32,4 +37,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: LidlConfigEntry) -> bool
 
 async def async_unload_entry(hass: HomeAssistant, entry: LidlConfigEntry) -> bool:
     """Unload a config entry."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unloaded := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        async_forget_trouble(hass, entry)
+    return unloaded
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: LidlConfigEntry) -> None:
+    """Leave nothing behind."""
+    async_forget_trouble(hass, entry)
+    async_delete_issues(hass)

@@ -1,0 +1,35 @@
+name: Problem or question
+description: Something does not work, or you have an idea
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Version of Lidl Coupons
+      placeholder: "0.7.1"
+    validations:
+      required: true
+  - type: input
+    id: country
+    attributes:
+      label: Country of your Lidl Plus account
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+      description: Include lines about lidl_coupons from Settings → System → Logs, if there are any.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics (optional)
+      description: Settings → Devices & services → Lidl Coupons → ⋮ → Download diagnostics. It only holds settings and counts.
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Privacy
+      options:
+        - label: My report has no tokens, callback addresses (`com.lidlplus.app://…`) or receipts.
+          required: true

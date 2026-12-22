@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from pytest_homeassistant_custom_component.common import (
+from pytest_homeassistant.common import (
     MockConfigEntry,
     async_fire_time_changed,
 )
@@ -722,3 +722,78 @@ async def test_exchanging_is_off_unless_allowed(hass, aioclient_mock):
     for entity_id in (SELECT, EXCHANGE_BUTTON):  # really gone, not just unavailable
         assert hass.states.get(entity_id) is None and registry.async_get(entity_id) is None
     assert hass.states.get("sensor.lidl_coupons_points").state == "500"
+
+
+async def retry_for(hass, freezer, hours):
+    """Let time pass in steps of ten minutes, as Home Assistant retries the setup."""
+    for _ in range(hours * 6):
+        freezer.tick(601)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+
+@pytest.mark.parametrize(("status", "most"), [(429, 6), (500, 32)])
+async def test_setup_retries_are_gentle(hass, aioclient_mock, freezer, status, most):
+    aioclient_mock.post(api.TOKEN_URL, json=OK)
+    aioclient_mock.get(SEG, json=[])
+    aioclient_mock.get(LIST, status=status)
+    entry = await setup(hass)
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    await retry_for(hass, freezer, 30)
+    assert 2 <= len(calls(aioclient_mock, LIST)) <= most
+    assert len(calls(aioclient_mock, api.TOKEN_URL)) <= most
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "coupons_problem")
+    # It recovers by itself.
+    aioclient_mock.clear_requests()
+    lidl(aioclient_mock, [])
+    await retry_for(hass, freezer, 7)
+    assert entry.state is ConfigEntryState.LOADED
+    assert not ir.async_get(hass).async_get_issue(DOMAIN, "coupons_problem")
+
+
+async def test_setup_retries_soon_without_internet(hass, aioclient_mock, freezer):
+    aioclient_mock.post(api.TOKEN_URL, exc=TimeoutError)
+    entry = await setup(hass)
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    aioclient_mock.clear_requests()
+    lidl(aioclient_mock, [])
+    freezer.tick(601)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.state is ConfigEntryState.LOADED
+
+
+@pytest.mark.parametrize("sections", [
+    [{"name": "AllStores", "offers": []}],
+    [{"name": "AllStores", "promotions": [{"id": "a", "active": True}]}],
+])
+async def test_renamed_fields_are_not_an_empty_list(hass, aioclient_mock, sections):
+    aioclient_mock.post(api.TOKEN_URL, json=OK)
+    aioclient_mock.get(SEG, json=[])
+    aioclient_mock.get(LIST, json={"sections": sections})
+    assert (await setup(hass)).state is ConfigEntryState.SETUP_RETRY
+    assert activations(aioclient_mock) == []
+
+
+async def test_gives_up_after_a_few_failures(hass, aioclient_mock):
+    lidl(aioclient_mock, [coupon(str(n)) for n in range(10)], 500)
+    await setup(hass)
+    assert len(activations(aioclient_mock)) == 3
+
+
+async def test_no_receipt_number_in_the_log(hass, aioclient_mock, caplog):
+    aioclient_mock.get(f"{api.TICKETS_URL}/NL/tickets/12345", status=500)
+    lidl(aioclient_mock, [])
+    client = api.LidlClient(async_get_clientsession(hass), "NL", "nl", "old")
+    with pytest.raises(api.LidlError) as err:
+        await client.receipt("12345")
+    assert "12345" not in str(err.value) and "500" in str(err.value)
+
+
+async def test_removing_deletes_the_repair_message(hass, aioclient_mock, freezer):
+    aioclient_mock.post(api.TOKEN_URL, status=503)
+    entry = await setup(hass)
+    await retry_for(hass, freezer, 25)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "coupons_problem")
+    await hass.config_entries.async_remove(entry.entry_id)
+    assert not ir.async_get(hass).async_get_issue(DOMAIN, "coupons_problem")
