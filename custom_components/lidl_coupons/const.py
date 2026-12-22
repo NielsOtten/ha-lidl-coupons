@@ -8,7 +8,47 @@ CONF_AUTO_ACTIVATE = "auto_activate"
 CONF_RECEIPTS = "receipts"
 CONF_CALLBACK = "callback_url"
 
-COUNTRY = "NL"
-LANGUAGE = "nl"
+DEFAULT_COUNTRY = "NL"
+# Lidl Plus countries with their languages. Only NL is tested; see the README.
+COUNTRIES = {
+    "AT": ("de",),
+    "BE": ("nl", "fr", "de"),
+    "BG": ("bg",),
+    "CH": ("de", "fr", "it"),
+    "CY": ("el", "en"),
+    "CZ": ("cs",),
+    "DE": ("de",),
+    "DK": ("da",),
+    "EE": ("et",),
+    "ES": ("es",),
+    "FI": ("fi",),
+    "FR": ("fr",),
+    "GB": ("en",),
+    "GR": ("el",),
+    "HR": ("hr",),
+    "HU": ("hu",),
+    "IE": ("en",),
+    "IT": ("it",),
+    "LT": ("lt",),
+    "LU": ("fr", "de"),
+    "LV": ("lv",),
+    "MT": ("en", "mt"),
+    "NL": ("nl",),
+    "PL": ("pl",),
+    "PT": ("pt",),
+    "RO": ("ro",),
+    "RS": ("sr",),
+    "SE": ("sv",),
+    "SI": ("sl",),
+    "SK": ("sk",),
+}
 UPDATE_INTERVAL = timedelta(hours=6)
 MAX_PER_RUN = 60
+REPORT_AFTER = timedelta(hours=24)
+
+
+def language_for(country: str, preferred: str) -> str:
+    """Return the preferred language if Lidl has it in this country."""
+    languages = COUNTRIES[country]
+    preferred = preferred.split("-")[0].lower()
+    return preferred if preferred in languages else languages[0]

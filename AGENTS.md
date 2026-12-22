@@ -1,7 +1,7 @@
 # Lidl Coupons
 
 Home Assistant integration (domain `lidl_coupons`) that activates Lidl Plus store coupons and optionally reads
-receipts. Unofficial, Netherlands only. This repository is **public**.
+receipts. Unofficial. Only the Netherlands is tested; other countries are experimental. This repository is **public**.
 
 ## Rules
 
@@ -20,7 +20,8 @@ receipts. Unofficial, Netherlands only. This repository is **public**.
 
 - `api.py`: sign-in and requests. `rules.py`: which coupons can be activated. `receipts.py`: receipt parser.
 - `coordinator.py`: refresh every 6 hours, activation, receipts. A receipt problem must never stop the coupons.
-- `config_flow.py`: sign-in and signing in again. `sensor.py`, `switch.py`, `button.py`: entities.
+  Problems that last a day become a repair message, because the tests cannot see changes at Lidl.
+- `config_flow.py`: country, sign-in and signing in again. `sensor.py`, `switch.py`, `button.py`: entities.
 - Texts: keep `strings.json` and `translations/en.json` the same, and update `translations/nl.json` too.
 
 ## What we know about the Lidl interface
@@ -31,7 +32,10 @@ receipts. Unofficial, Netherlands only. This repository is **public**.
 - Without the `Segment-Ids` header personal coupons are missing.
 - Receipt times end in `+00:00` but are local store time.
 - Receipt articles come from HTML; one line is split over several spans with the same id. Discount lines ("Lidl Plus
-  korting", "In prijs verlaagd") belong to the article above. Articles minus discounts must equal the receipt total.
+  korting", "In prijs verlaagd") belong to the article above. Articles are only shown if they add up to the total.
+- Sign-in cannot be made fully automatic without a browser extension: the redirect address belongs to the phone app, and
+  Lidl refuses device-code sign-in for this client (`unauthorized_client`, checked 2026-12-22).
+- Entries made before 0.2.0 have no country; they mean NL.
 
 ## Tests
 

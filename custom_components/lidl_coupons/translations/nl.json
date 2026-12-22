@@ -3,12 +3,19 @@
     "step": {
       "user": {
         "title": "Lidl Plus",
+        "description": "Het land van je Lidl Plus-account. Alleen Nederland is getest; andere landen zijn experimenteel.",
+        "data": {
+          "country": "Land"
+        }
+      },
+      "login": {
+        "title": "Lidl Plus",
         "description": "[Log in op de website van Lidl zelf]({login_url}) en plak hieronder het callback-adres. Home Assistant ziet je gebruikersnaam en wachtwoord nooit.\n\nIn de README staat hoe je het adres vindt. Daarna gaan winkelcoupons vanzelf aan; dat kun je uitzetten met de schakelaar.",
         "data": {
           "callback_url": "Callback-adres"
         },
         "data_description": {
-          "callback_url": "Begint met com.lidlplus.app://callback en werkt maar één keer."
+          "callback_url": "Je mag ook alle responskoppen plakken; het adres wordt eruit gehaald. Het werkt maar één keer."
         }
       }
     },
@@ -54,6 +61,16 @@
       "receipts": {
         "name": "Kassabonnen ophalen"
       }
+    }
+  },
+  "issues": {
+    "coupons_problem": {
+      "title": "Lidl-coupons werken niet",
+      "description": "De Lidl-coupons werken al een dag niet. Lidl heeft misschien een storing of iets veranderd. Kijk eerst of er een update van Lidl Coupons is."
+    },
+    "receipts_problem": {
+      "title": "Lidl-kassabonnen werken niet",
+      "description": "De kassabonnen konden een dag lang niet worden gelezen. Lidl heeft misschien een storing of iets veranderd. De coupons staan hier los van. Kijk eerst of er een update van Lidl Coupons is."
     }
   }
 }

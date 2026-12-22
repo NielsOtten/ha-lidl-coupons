@@ -3,12 +3,19 @@
     "step": {
       "user": {
         "title": "Lidl Plus",
+        "description": "The country of your Lidl Plus account. Only the Netherlands is tested; other countries are experimental.",
+        "data": {
+          "country": "Country"
+        }
+      },
+      "login": {
+        "title": "Lidl Plus",
         "description": "[Sign in on Lidl's own website]({login_url}) and paste the callback address below. Home Assistant never sees your username or password.\n\nThe README explains how to find the address. After setup, store coupons are activated automatically; you can turn that off with the switch.",
         "data": {
           "callback_url": "Callback address"
         },
         "data_description": {
-          "callback_url": "Starts with com.lidlplus.app://callback and works only once."
+          "callback_url": "You can also paste the full response headers; the address is picked out. It works only once."
         }
       }
     },
@@ -54,6 +61,16 @@
       "receipts": {
         "name": "Fetch receipts"
       }
+    }
+  },
+  "issues": {
+    "coupons_problem": {
+      "title": "Lidl coupons are not working",
+      "description": "Lidl coupons have not worked for a day. Lidl may have an outage or may have changed something. Check for an update of Lidl Coupons first."
+    },
+    "receipts_problem": {
+      "title": "Lidl receipts are not working",
+      "description": "Receipts could not be read for a day. Lidl may have an outage or may have changed something. Coupons are handled separately. Check for an update of Lidl Coupons first."
     }
   }
 }

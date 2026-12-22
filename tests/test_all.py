@@ -6,10 +6,11 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.lidl_coupons import api, coordinator
+from custom_components.lidl_coupons import api, coordinator, receipts
 from custom_components.lidl_coupons.const import DOMAIN
 from custom_components.lidl_coupons.rules import can_activate
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 LIST = f"{api.COUPONS_URL}/v4/promotionslist"
@@ -70,7 +71,7 @@ def test_left_alone(extra):
 
 
 async def test_only_lidl_hosts(hass):
-    client = api.LidlClient(async_get_clientsession(hass))
+    client = api.LidlClient(async_get_clientsession(hass), "NL", "nl")
     for url in ("https://evil.example/", "http://coupons.lidlplus.com/", "https://coupons.lidlplus.com.evil.nl/"):
         with pytest.raises(api.LidlError):
             await client._request("GET", url, {})
@@ -138,6 +139,11 @@ async def test_outage_does_not_ask_for_sign_in(hass, aioclient_mock):
     assert hass.config_entries.flow.async_progress() == []
 
 
+async def start(hass, country="NL"):
+    form = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    return await hass.config_entries.flow.async_configure(form["flow_id"], {"country": country})
+
+
 def callback(form, state=None):
     query = parse_qs(urlsplit(form["description_placeholders"]["login_url"]).query)
     assert query["scope"] == ["openid offline_access lpapis"]
@@ -146,7 +152,7 @@ def callback(form, state=None):
 
 async def test_sign_in(hass, aioclient_mock):
     lidl(aioclient_mock, [])
-    form = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    form = await start(hass)
     bad = await hass.config_entries.flow.async_configure(
         form["flow_id"], {"callback_url": callback(form, "other")})
     assert bad["errors"] == {"base": "invalid_callback"}
@@ -155,14 +161,14 @@ async def test_sign_in(hass, aioclient_mock):
         form["flow_id"], {"callback_url": callback(form)})
     await hass.async_block_till_done()
     assert done["type"] == "create_entry"
-    assert done["data"] == {"refresh_token": "new"}
+    assert done["data"] == {"country": "NL", "language": "nl", "refresh_token": "new"}
     sent = parse_qs(aioclient_mock.mock_calls[0][2])
     assert sent["code"] == ["abc"] and sent["code_verifier"]
 
 
 async def test_refused_code_gives_new_link(hass, aioclient_mock):
     aioclient_mock.post(api.TOKEN_URL, status=400)
-    form = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    form = await start(hass)
     again = await hass.config_entries.flow.async_configure(
         form["flow_id"], {"callback_url": callback(form)})
     assert again["errors"] == {"base": "invalid_auth"}
@@ -185,7 +191,8 @@ RECEIPT = "".join([
 
 
 def ticket(id_, date, total=3.46, savings=0.6):
-    return {"id": id_, "date": date, "totalAmount": total, "savings": savings}
+    return {"id": id_, "date": date, "totalAmount": total, "savings": savings,
+            "currency": {"code": "EUR"}}
 
 
 async def test_receipts_are_off_by_default(hass, aioclient_mock):
@@ -244,3 +251,61 @@ async def test_january_shows_receipt_of_last_year(hass, aioclient_mock, freezer)
     await setup(hass, receipts=True)
     assert hass.states.get("sensor.lidl_coupons_last_receipt").state == "3.46"
     assert float(hass.states.get("sensor.lidl_coupons_spent_this_month").state) == 0
+
+
+@pytest.mark.parametrize("text", ["{}", "  {}\n", "HTTP/2 302\nlocation: {}\ndate: x", "curl '{}' -H 'a: b'"])
+def test_address_is_found_in_pasted_text(text):
+    login = api.Login("NL", "nl")
+    assert login.code_from(text.format(f"{api.REDIRECT_URI}?code=abc&state={login.state}")) == "abc"
+    for wrong in ("", login.url, f"{api.REDIRECT_URI}?code=abc&state=other"):
+        with pytest.raises(ValueError):
+            login.code_from(wrong)
+
+
+async def test_other_country(hass, aioclient_mock):
+    aioclient_mock.post(api.TOKEN_URL, json=OK)
+    aioclient_mock.get(f"{api.SEGMENTS_URL}/BE", json=[])
+    aioclient_mock.get(LIST, json={"sections": []})
+    hass.config.language = "fr"
+    form = await start(hass, "BE")
+    query = parse_qs(urlsplit(form["description_placeholders"]["login_url"]).query)
+    assert query["Country"] == ["BE"] and query["language"] == ["fr-BE"]
+    done = await hass.config_entries.flow.async_configure(
+        form["flow_id"], {"callback_url": callback(form)})
+    await hass.async_block_till_done()
+    assert done["data"]["country"] == "BE"
+    sent = [c for c in aioclient_mock.mock_calls if str(c[1]) == LIST][0][3]
+    assert sent["Country"] == "BE" and sent["Accept-Language"] == "fr"
+
+
+def test_articles_only_when_they_add_up():
+    detail = {"date": "2026-12-16T10:00:00", "htmlPrintedReceipt": RECEIPT}
+    assert len(receipts.summary(detail, 3.46)["items"]) == 2
+    assert "items" not in receipts.summary(detail, 9.99)
+
+
+async def test_reports_when_lidl_stays_broken(hass, aioclient_mock, freezer):
+    lidl(aioclient_mock, [])
+    entry = await setup(hass)
+    issues = ir.async_get(hass)
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(SEG, json=[])
+    aioclient_mock.post(api.TOKEN_URL, json=OK)
+    aioclient_mock.get(LIST, json={"changed": 1})
+    await entry.runtime_data.async_refresh()
+    assert not issues.async_get_issue(DOMAIN, "coupons_problem")
+    freezer.tick(25 * 3600)
+    await entry.runtime_data.async_refresh()
+    assert issues.async_get_issue(DOMAIN, "coupons_problem")
+    aioclient_mock.clear_requests()
+    lidl(aioclient_mock, [])
+    await entry.runtime_data.async_refresh()
+    assert not issues.async_get_issue(DOMAIN, "coupons_problem")
+
+
+async def test_reports_when_activation_stops_working(hass, aioclient_mock, freezer):
+    lidl(aioclient_mock, [coupon("a")], 404)
+    entry = await setup(hass)
+    freezer.tick(25 * 3600)
+    await entry.runtime_data.async_refresh()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "coupons_problem")

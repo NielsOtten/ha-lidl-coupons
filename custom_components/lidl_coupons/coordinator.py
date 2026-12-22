@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
+from datetime import datetime
 import logging
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_COUNTRY, CONF_LANGUAGE
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -19,8 +22,11 @@ from .const import (
     CONF_AUTO_ACTIVATE,
     CONF_RECEIPTS,
     CONF_REFRESH_TOKEN,
+    COUNTRIES,
+    DEFAULT_COUNTRY,
     DOMAIN,
     MAX_PER_RUN,
+    REPORT_AFTER,
     UPDATE_INTERVAL,
 )
 from .receipts import Receipts, month_sum, newest, summary
@@ -55,8 +61,12 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
             update_interval=UPDATE_INTERVAL,
         )
         self._activate_once = False
+        self._failing_since: dict[str, datetime] = {}
+        country = entry.data.get(CONF_COUNTRY, DEFAULT_COUNTRY)
         self.client = LidlClient(
             async_get_clientsession(hass),
+            country,
+            entry.data.get(CONF_LANGUAGE, COUNTRIES[country][0]),
             entry.data[CONF_REFRESH_TOKEN],
             self._save_refresh_token,
         )
@@ -83,17 +93,47 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
         self._activate_once = True
         await self.async_refresh()
 
+    @callback
+    def receipts_stopped(self) -> None:
+        """Forget receipt problems once receipts are off."""
+        self._report("receipts", True)
+
+    @callback
+    def _report(self, part: str, works: bool) -> None:
+        """Tell the user when a part has not worked for a day: Lidl may have changed."""
+        issue = f"{part}_problem"
+        if works:
+            self._failing_since.pop(part, None)
+            ir.async_delete_issue(self.hass, DOMAIN, issue)
+            return
+        now = dt_util.utcnow()
+        if now - self._failing_since.setdefault(part, now) >= REPORT_AFTER:
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                issue,
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key=issue,
+                learn_more_url="https://github.com/NielsOtten/ha-lidl-coupons/issues",
+            )
+
     async def _async_update_data(self) -> LidlData:
         activate = self.auto_activate or self._activate_once
         self._activate_once = False
         try:
             coupons = await self.client.coupons()
-            if activate and await self._activate(coupons):
-                coupons = await self.client.coupons()  # show what Lidl confirms
+            works = True
+            if activate and any(can_activate(c) for c in coupons):
+                works = await self._activate(coupons) > 0
+                if works:
+                    coupons = await self.client.coupons()  # show what Lidl confirms
+            self._report("coupons", works)
             receipts = await self._receipts() if self.receipts_on else None
         except LidlAuthError as err:
             raise ConfigEntryAuthFailed(str(err)) from err
         except LidlError as err:
+            self._report("coupons", False)
             raise UpdateFailed(str(err)) from err
         return LidlData(
             active=[describe(c) for c in coupons if is_active(c)],
@@ -108,25 +148,32 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
             year = await self.client.receipts()
             last = newest(year) or newest(await self.client.receipts(1))
             if last is None:
+                self._report("receipts", True)
                 return None
             if old and old.last_id == last["id"]:
                 details = old.last
             else:
-                details = summary(await self.client.receipt(last["id"]))
+                details = summary(
+                    await self.client.receipt(last["id"]), last["totalAmount"]
+                )
             now = dt_util.now()
-            return Receipts(
+            result = Receipts(
                 last_id=last["id"],
                 last_total=last["totalAmount"],
+                currency=last["currency"]["code"],
                 last=details,
                 month_spent=month_sum(year, "totalAmount", now),
                 month_saved=month_sum(year, "savings", now),
             )
+            self._report("receipts", True)
+            return result
         except LidlAuthError:
             raise
         except LidlError as err:
             _LOGGER.warning("Could not read the receipts: %s", err)
         except (KeyError, TypeError, ValueError, AttributeError) as err:
             _LOGGER.warning("Receipt has an unknown shape (%s)", type(err).__name__)
+        self._report("receipts", False)
         return old
 
     async def _activate(self, coupons: list[dict[str, Any]]) -> int:

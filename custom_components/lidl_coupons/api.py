@@ -11,14 +11,13 @@ import base64
 from collections.abc import Callable
 import hashlib
 import json
+import re
 import secrets
 import time
 from typing import Any
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 import aiohttp
-
-from .const import COUNTRY, LANGUAGE
 
 AUTHORIZE_URL = "https://accounts.lidl.com/connect/authorize"
 TOKEN_URL = "https://accounts.lidl.com/connect/token"
@@ -35,6 +34,7 @@ ALLOWED_HOSTS = {
 # Public identifier of the Lidl Plus app, not a personal secret.
 CLIENT_ID = "LidlPlusNativeClient"
 REDIRECT_URI = "com.lidlplus.app://callback"
+_CALLBACK = re.compile(re.escape(REDIRECT_URI) + r"\?[^\s'\"<>\\]+")
 # Deliberately without "profile" and "lpprofile": everything works without them.
 SCOPE = "openid offline_access lpapis"
 
@@ -60,7 +60,7 @@ def _b64(raw: bytes) -> str:
 class Login:
     """One sign-in attempt. The verifier never leaves Home Assistant until the exchange."""
 
-    def __init__(self) -> None:
+    def __init__(self, country: str, language: str) -> None:
         self.verifier = _b64(secrets.token_bytes(32))
         self.state = _b64(secrets.token_bytes(16))
         self.url = f"{AUTHORIZE_URL}?" + urlencode(
@@ -71,8 +71,8 @@ class Login:
                 "scope": SCOPE,
                 "code_challenge": _b64(hashlib.sha256(self.verifier.encode()).digest()),
                 "code_challenge_method": "S256",
-                "Country": COUNTRY,
-                "language": f"{LANGUAGE}-{COUNTRY}",
+                "Country": country,
+                "language": f"{language}-{country}",
                 "state": self.state,
                 "nonce": _b64(secrets.token_bytes(16)),
             }
@@ -80,10 +80,11 @@ class Login:
 
     def code_from(self, callback: str) -> str:
         """Return the one-time code, or raise ValueError if it is not from this attempt."""
-        callback = callback.strip()
-        if not callback.startswith(f"{REDIRECT_URI}?"):
-            raise ValueError("not a Lidl callback address")
-        query = parse_qs(urlsplit(callback).query)
+        # People may paste more than the address, such as all response headers.
+        found = _CALLBACK.search(callback)
+        if not found:
+            raise ValueError("no Lidl callback address")
+        query = parse_qs(urlsplit(found[0]).query)
         if query.get("state") != [self.state] or not query.get("code"):
             raise ValueError("callback belongs to another attempt")
         return query["code"][0]
@@ -95,10 +96,14 @@ class LidlClient:
     def __init__(
         self,
         session: aiohttp.ClientSession,
+        country: str,
+        language: str,
         refresh_token: str | None = None,
         on_refresh_token: Callable[[str], None] | None = None,
     ) -> None:
         self._session = session
+        self._country = country
+        self._language = language
         self.refresh_token = refresh_token
         self._on_refresh_token = on_refresh_token
         self._access_token: str | None = None
@@ -199,12 +204,12 @@ class LidlClient:
         headers = {
             "Authorization": f"Bearer {await self._access()}",
             "Accept": "application/json",
-            "Accept-Language": LANGUAGE,
+            "Accept-Language": self._language,
             "App": "com.lidl.eci.lidlplus",
             "App-Version": "17.9.3",
             "Operating-System": "Android",
             "User-Agent": "ha-lidl-coupons",
-            "Country": COUNTRY,
+            "Country": self._country,
             **extra,
         }
         try:
@@ -219,7 +224,7 @@ class LidlClient:
     async def _segments(self) -> list[str]:
         """Without these ids Lidl leaves out personal coupons."""
         try:
-            raw = await self._call("GET", f"{SEGMENTS_URL}/{COUNTRY}")
+            raw = await self._call("GET", f"{SEGMENTS_URL}/{self._country}")
         except LidlAuthError:
             raise
         except LidlError as err:
@@ -267,7 +272,7 @@ class LidlClient:
     async def receipts(self, year_offset: int = 0) -> list[dict[str, Any]]:
         """Return the receipts of one calendar year, without their articles."""
         answer = await self._call(
-            "GET", f"{TICKETS_URL}/{COUNTRY}/tickets?yearOffset={year_offset}"
+            "GET", f"{TICKETS_URL}/{self._country}/tickets?yearOffset={year_offset}"
         )
         if not isinstance(answer, list):
             raise LidlError("the receipt list has an unknown shape")
@@ -276,7 +281,7 @@ class LidlClient:
     async def receipt(self, receipt_id: str) -> dict[str, Any]:
         """Return one receipt with its printed text."""
         answer = await self._call(
-            "GET", f"{TICKETS_URL}/{COUNTRY}/tickets/{quote(receipt_id, safe='')}"
+            "GET", f"{TICKETS_URL}/{self._country}/tickets/{quote(receipt_id, safe='')}"
         )
         if not isinstance(answer, dict):
             raise LidlError("the receipt has an unknown shape")

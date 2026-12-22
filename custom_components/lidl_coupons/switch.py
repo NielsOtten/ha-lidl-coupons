@@ -54,4 +54,5 @@ class LidlSwitch(LidlEntity, SwitchEntity):
         self._save(False)
         if self._attr_translation_key == CONF_RECEIPTS and self.coordinator.data:
             self.coordinator.data.receipts = None
+            self.coordinator.receipts_stopped()
             self.coordinator.async_update_listeners()

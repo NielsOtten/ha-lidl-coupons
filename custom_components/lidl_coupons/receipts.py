@@ -74,6 +74,7 @@ class Receipts:
 
     last_id: str
     last_total: float
+    currency: str
     last: dict[str, Any]
     month_spent: float
     month_saved: float
@@ -102,12 +103,15 @@ def month_sum(receipts: list[dict[str, Any]], key: str, now: datetime) -> float:
     )
 
 
-def summary(detail: dict[str, Any]) -> dict[str, Any]:
+def summary(detail: dict[str, Any], total: float) -> dict[str, Any]:
     """Return only what is useful: no barcode, payment or address details."""
     items = parse_items(detail.get("htmlPrintedReceipt") or "")
-    return {
+    result = {
         "date": local_time(detail["date"]).isoformat(),
         "store": (detail.get("store") or {}).get("name"),
-        "discount": round(sum(item["discount"] for item in items), 2),
-        "items": items,
     }
+    # Receipts look different per country. Show articles only if they add up.
+    if items and abs(sum(i["price"] - i["discount"] for i in items) - total) < 0.005:
+        result["discount"] = round(sum(item["discount"] for item in items), 2)
+        result["items"] = items
+    return result

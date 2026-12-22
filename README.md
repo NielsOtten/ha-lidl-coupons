@@ -5,7 +5,7 @@
 Activates your Lidl Plus store coupons automatically, and reads your receipts if you want.
 **You never enter your Lidl password in Home Assistant.**
 
-Unofficial and not connected to Lidl. Netherlands only.
+Unofficial and not connected to Lidl. Tested in the Netherlands; other Lidl Plus countries are experimental.
 
 ## Install
 
@@ -17,14 +17,15 @@ Unofficial and not connected to Lidl. Netherlands only.
 
 ### Sign in
 
-You sign in on Lidl's own site and give Home Assistant the address it sends you to afterwards. Use a computer:
+You do this once. You sign in on Lidl's own site and give Home Assistant the address it sends you to afterwards. That
+address is meant for the phone app, so a browser cannot open it and you have to copy it. Use a computer:
 
 1. Open an empty browser tab, press F12, choose **Network** and tick **Preserve log**.
 2. In that tab, open the sign-in link that Home Assistant shows, and sign in. The page then seems to do nothing.
-3. In the list, find the last request with a `Location` that starts with `com.lidlplus.app://callback`.
-4. Copy that whole address into Home Assistant.
+3. Find the last request whose response headers have a `Location` that starts with `com.lidlplus.app://callback`.
+4. Copy that address, or simply all response headers, into Home Assistant. It picks out the address itself.
 
-The address works once. Do not share it.
+The address works once. Do not share it: response headers can also contain your Lidl cookies.
 
 ## What you get
 
@@ -38,6 +39,9 @@ The address works once. Do not share it.
 | **Spent this month**, **Lidl Plus savings this month** | Totals from your receipts |
 
 Coupons for other stores, for the web shop, or that need a choice in the app are left alone.
+Articles on a receipt are only shown if they add up to the total.
+
+If Lidl changes something and coupons or receipts stop working for a day, Home Assistant shows a repair message.
 
 ## Privacy
 
@@ -53,7 +57,7 @@ Coupons for other stores, for the web shop, or that need a choice in the app are
 This uses the private interface of the Lidl Plus app. Lidl can change it at any time. Automated use may be against
 Lidl's terms and could get your account blocked.
 
-Something wrong? [Open an issue](https://github.com/NielsOtten/ha-lidl-coupons/issues), but never post a callback
+Does it work in your country, or not? Something wrong? [Open an issue](https://github.com/NielsOtten/ha-lidl-coupons/issues), but never post a callback
 address, token or receipt.
 
 Thanks to [Przemko92/home-assistant-lidlplus](https://github.com/Przemko92/home-assistant-lidlplus) and other public

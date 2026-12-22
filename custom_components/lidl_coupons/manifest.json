@@ -1,7 +1,9 @@
 {
   "domain": "lidl_coupons",
   "name": "Lidl Coupons",
-  "codeowners": ["@NielsOtten"],
+  "codeowners": [
+    "@NielsOtten"
+  ],
   "config_flow": true,
   "documentation": "https://github.com/NielsOtten/ha-lidl-coupons",
   "integration_type": "service",
@@ -9,5 +11,5 @@
   "issue_tracker": "https://github.com/NielsOtten/ha-lidl-coupons/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.1.0"
+  "version": "0.2.0"
 }

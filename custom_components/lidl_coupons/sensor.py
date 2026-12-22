@@ -65,7 +65,6 @@ class LidlReceiptSensor(LidlEntity, SensorEntity):
     """An amount from the receipts. Unavailable while receipts are off."""
 
     _attr_device_class = SensorDeviceClass.MONETARY
-    _attr_native_unit_of_measurement = "EUR"
     _attr_suggested_display_precision = 2
     _unrecorded_attributes = frozenset({"date", "store", "discount", "items"})
 
@@ -90,6 +89,12 @@ class LidlReceiptSensor(LidlEntity, SensorEntity):
         """Return the amount."""
         receipts = self.coordinator.data.receipts
         return self._value(receipts) if receipts else None
+
+    @property
+    def native_unit_of_measurement(self) -> str | None:
+        """Return the currency of the receipts."""
+        receipts = self.coordinator.data.receipts
+        return receipts.currency if receipts else None
 
     @property
     def last_reset(self) -> datetime | None:
