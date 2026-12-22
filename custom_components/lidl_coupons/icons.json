@@ -32,6 +32,9 @@
       },
       "offers": {
         "default": "mdi:tag-multiple"
+      },
+      "leaflets": {
+        "default": "mdi:newspaper-variant-outline"
       }
     },
     "switch": {
@@ -46,11 +49,27 @@
       },
       "offers": {
         "default": "mdi:tag-check"
+      },
+      "leaflets": {
+        "default": "mdi:newspaper-check"
+      },
+      "card": {
+        "default": "mdi:card-account-details"
       }
     },
     "select": {
       "reward": {
         "default": "mdi:gift"
+      }
+    },
+    "image": {
+      "card": {
+        "default": "mdi:qrcode"
+      }
+    },
+    "todo": {
+      "coupons": {
+        "default": "mdi:ticket-percent"
       }
     }
   }

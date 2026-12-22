@@ -99,6 +99,10 @@
       "offers": {
         "name": "Aanbiedingen",
         "unit_of_measurement": "aanbiedingen"
+      },
+      "leaflets": {
+        "name": "Folders",
+        "unit_of_measurement": "folders"
       }
     },
     "switch": {
@@ -113,11 +117,27 @@
       },
       "offers": {
         "name": "Aanbiedingen ophalen"
+      },
+      "leaflets": {
+        "name": "Folders ophalen"
+      },
+      "card": {
+        "name": "Lidl Plus-kaart ophalen"
       }
     },
     "select": {
       "reward": {
         "name": "Beloning"
+      }
+    },
+    "image": {
+      "card": {
+        "name": "Lidl Plus-kaart"
+      }
+    },
+    "todo": {
+      "coupons": {
+        "name": "Coupons"
       }
     }
   },
@@ -137,6 +157,14 @@
     "offers_problem": {
       "title": "Lidl-aanbiedingen werken niet",
       "description": "De aanbiedingen konden een dag lang niet worden gelezen. Lidl heeft misschien een storing of iets veranderd. De coupons staan hier los van. Kijk eerst of er een update van Lidl Coupons is."
+    },
+    "leaflets_problem": {
+      "title": "Lidl-folders werken niet",
+      "description": "De folders konden een dag lang niet worden gelezen. Lidl heeft misschien een storing of iets veranderd. De coupons staan hier los van. Kijk eerst of er een update van Lidl Coupons is."
+    },
+    "card_problem": {
+      "title": "De Lidl Plus-kaart werkt niet",
+      "description": "De kaart kon een dag lang niet worden gelezen. Lidl heeft misschien een storing of iets veranderd. De coupons staan hier los van. Kijk eerst of er een update van Lidl Coupons is."
     }
   },
   "exceptions": {
@@ -154,6 +182,9 @@
     },
     "not_activated": {
       "message": "Het activeren is niet of maar deels gelukt. Probeer het later opnieuw."
+    },
+    "not_changed": {
+      "message": "Lidl heeft de coupon niet gewijzigd. Probeer het later opnieuw."
     }
   }
 }

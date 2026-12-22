@@ -5,8 +5,8 @@
 [![Release](https://img.shields.io/github/v/release/NielsOtten/ha-lidl-coupons)](https://github.com/NielsOtten/ha-lidl-coupons/releases)
 [![Tests](https://github.com/NielsOtten/ha-lidl-coupons/actions/workflows/validate.yml/badge.svg)](https://github.com/NielsOtten/ha-lidl-coupons/actions/workflows/validate.yml)
 
-Activates your Lidl Plus store coupons automatically. If you want, it also shows your receipts, your Lidl points
-and the weekly offers of your store.
+Activates your Lidl Plus store coupons automatically. If you want, it also shows your receipts, your Lidl points,
+your Lidl Plus card, the leaflets and the weekly offers of your store.
 **You never enter your Lidl password in Home Assistant.**
 
 Unofficial and not connected to Lidl. Tested in the Netherlands; other Lidl Plus countries are experimental.
@@ -55,6 +55,7 @@ The address works once. Do not share it: response headers can also contain your 
 | **Activate automatically** | Switch, on by default. Checks for new coupons every 6 hours |
 | **Activate coupons** | Button to do it now |
 | **Active coupons**, **Available coupons** | How many, which, and until when |
+| **Coupons** | To-do list: tick a coupon to activate it, untick it to turn it off |
 | **Fetch receipts** | Switch, off by default |
 | **Last receipt** | Total, date, store, discount and articles |
 | **Spent this month**, **Lidl Plus savings this month** | Totals from your receipts |
@@ -63,12 +64,17 @@ The address works once. Do not share it: response headers can also contain your 
 | **Available rewards** | How many you can get now, with the full list and prices in points |
 | **Fetch offers** | Switch, off by default |
 | **Offers** | How many are valid now, with the full list: price, old price, discount, dates and picture |
+| **Fetch leaflets** | Switch, off by default |
+| **Leaflets** | How many there are, with dates and a link to each |
+| **Fetch Lidl Plus card** | Switch, off by default |
+| **Lidl Plus card** | Your card as a QR code, to scan at the checkout |
 | **Reward** and **Exchange points for the reward** | Only if you allow it, see below |
 
+A coupon that you turn off here stays off, also when coupons are activated automatically, until you tick it again.
 Coupons for other stores, for the web shop, or that need a choice in the app are left alone.
 Articles on a receipt are only shown if they add up to the total.
 
-If Lidl changes something and coupons, receipts, points or offers stop working for a day, Home Assistant shows a repair message.
+If Lidl changes something and something stops working for a day, Home Assistant shows a repair message.
 
 ### Your store
 
@@ -102,6 +108,17 @@ content: |
 ```
 
 Use the name of your own offers sensor in the third line of the content.
+
+The leaflets work the same way:
+
+```yaml
+type: markdown
+title: Lidl leaflets
+content: |
+  {% for l in state_attr('sensor.lidl_coupons_leaflets', 'leaflets') | default([], true) -%}
+  - [{{ l.name }}]({{ l.url }}) ({{ l.title }})
+  {% endfor %}
+```
 
 ## Automatic, or your own automation
 
@@ -151,13 +168,15 @@ actions:
 ## Privacy
 
 - Home Assistant gets a one-time code, never your username or password.
-- It does not ask Lidl for your profile. The permission it does need covers coupons, receipts and points.
-- It only contacts Lidl: `accounts.lidl.com`, `mypoints.lidl.com`, and `coupons`, `offers`, `segments`, `stores` and
-  `tickets.lidlplus.com`. Pictures of offers load from Lidl if you show them on a dashboard.
-- Offers and stores are public and are read without your account. Without a chosen store, your account is used to look up
+- It does not ask Lidl for your profile. The permission it does need covers coupons, receipts, points and your card number.
+- It only contacts Lidl: `accounts.lidl.com`, `mypoints.lidl.com`, and `brochures`, `coupons`, `offers`, `profile`,
+  `segments`, `stores` and `tickets.lidlplus.com`. Pictures of offers and leaflets load from Lidl if you show them on a dashboard.
+- Offers, leaflets and stores are public and are read without your account. Without a chosen store, your account is used to look up
   the store of your latest receipt.
 - The sign-in token is stored unencrypted in Home Assistant and its backups, as with other integrations.
-- Receipts, points and offers are only fetched if you turn them on. Points also need the store of your newest receipt.
+- Receipts, points, offers, leaflets and your card are only fetched if you turn them on. Points also need the store of your newest receipt.
+- Everyone who can use your Home Assistant can see the card, and could collect points or use coupons with it. The number is
+  only in the picture and in memory, not in the history or in diagnostics.
 - Payment details and barcodes on receipts are not kept. Amounts go into the Home Assistant history; names of coupons
   and articles do not.
 

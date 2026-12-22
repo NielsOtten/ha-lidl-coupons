@@ -45,7 +45,8 @@ Do not restart Home Assistant in between: that ends the sign-in.
 | --- | --- |
 | Activate by itself | On by default, nothing to do |
 | Activate only at a chosen moment | Turn off the switch `auto_activate`, press the button `activate` in an automation |
-| Receipts, points, offers | Turn on the switches `receipts`, `points`, `offers`. Ask first: they are off for privacy |
+| One coupon on or off | `todo.update_item` on the list `coupons`, status `completed` or `needs_action` |
+| Receipts, points, offers, leaflets, card | Turn on the switches `receipts`, `points`, `offers`, `leaflets`, `card`. Ask first: they are off for privacy |
 | Offers of another store | Options flow of the integration, field `store` (such as `NL0001`); keep `exchange` as it is |
 
 Entity names follow the language of Home Assistant. Find them in the entity registry by platform `lidl_coupons`; the

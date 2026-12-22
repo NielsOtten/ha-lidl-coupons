@@ -6,7 +6,7 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_EXCHANGE, CONF_STORE, SETTINGS, locale_of
+from .const import CONF_EXCHANGE, CONF_KEPT_OFF, CONF_STORE, SETTINGS, locale_of
 from .coordinator import LidlConfigEntry
 
 
@@ -32,5 +32,8 @@ async def async_get_config_entry_diagnostics(
             "receipt_articles_read": bool(data.receipts and "items" in data.receipts.last),
             "rewards": len(data.points.rewards) if data.points else None,
             "offers": len(data.offers.items) if data.offers else None,
+            "leaflets": len(data.leaflets) if data.leaflets is not None else None,
+            "card_read": data.card is not None,
+            "kept_off": len(entry.options.get(CONF_KEPT_OFF, [])),
         },
     }

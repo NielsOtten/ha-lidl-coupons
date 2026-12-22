@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 import aiohttp
 
 from .const import MAX_REWARD_PAGES
+from .leaflets import read_leaflets
 from .offers import Offers, read_offers
 from .points import Points, Reward, read_points
 
@@ -29,13 +30,17 @@ COUPONS_URL = "https://coupons.lidlplus.com/app/api"
 SEGMENTS_URL = "https://segments.lidlplus.com/api/v1/usersegments"
 STORES_URL = "https://stores.lidlplus.com/api/v4"
 OFFERS_URL = "https://offers.lidlplus.com/app/api/v4"
+LEAFLETS_URL = "https://brochures.lidlplus.com/api/v2"
+CARD_URL = "https://profile.lidlplus.com/api/v1"
 TICKETS_URL = "https://tickets.lidlplus.com/api/v3"
 POINTS_URL = "https://mypoints.lidl.com/mobile-bff/api"
 ALLOWED_HOSTS = {
     "accounts.lidl.com",
+    "brochures.lidlplus.com",
     "coupons.lidlplus.com",
     "mypoints.lidl.com",
     "offers.lidlplus.com",
+    "profile.lidlplus.com",
     "segments.lidlplus.com",
     "stores.lidlplus.com",
     "tickets.lidlplus.com",
@@ -158,6 +163,8 @@ class LidlClient:
             raise LidlError(f"{parts.hostname} answered {status}", status)
         if not body.strip():
             return None
+        if body.strip().isdecimal():
+            return body.strip()  # a card number: keep its leading zeros
         try:
             return json.loads(body)
         except ValueError:
@@ -300,6 +307,20 @@ class LidlClient:
             **{"Action-Location": "COUPON_LIST", "Content-Type": "application/json"},
         )
 
+    async def deactivate(self, coupon_id: str) -> None:
+        """Turn one coupon off again."""
+        await self._call(
+            "DELETE",
+            f"{COUPONS_URL}/v2/promotions/{quote(coupon_id, safe='')}/activation",
+        )
+
+    async def card(self) -> str:
+        """Return the number of the Lidl Plus card."""
+        answer = await self._call("GET", f"{CARD_URL}/{self._country}/loyalty")
+        if not isinstance(answer, str) or not re.fullmatch(r"[!-~]{5,64}", answer):
+            raise LidlError("the card has an unknown shape")
+        return answer
+
     async def receipts(self, year_offset: int = 0) -> list[dict[str, Any]]:
         """Return the receipts of one calendar year, without their articles."""
         answer = await self._call(
@@ -341,6 +362,12 @@ class LidlClient:
         """Return the weekly offers of a store."""
         address = f"{OFFERS_URL}/{self._country}/{quote(store, safe='')}/offers"
         return read_offers(store, await self._public(address))
+
+    async def leaflets(self) -> list[dict[str, Any]]:
+        """Return the current leaflets of the country."""
+        return read_leaflets(
+            await self._public(f"{LEAFLETS_URL}/{self._country}/Brochures")
+        )
 
     async def points(self, store: str) -> Points:
         """Return the balance and all rewards."""

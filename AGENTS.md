@@ -21,19 +21,21 @@ receipts. Unofficial. Only the Netherlands is tested; other countries are experi
 - **Errors only name the host**, never the path: it can hold the number of a receipt.
 - When unsure whether a coupon can be activated, leave it alone.
 - Everything works with one click and is also usable in the user's own automations (switches, button, sensors).
-- No extra Python requirements without a good reason.
+- **The card number is only in the picture**: never in a state, attribute, log or diagnostics.
+- What the user turned off (`kept_off`) stays off, also with the button and after a restart.
+- No extra Python requirements without a good reason. `PyQRCode` must be the version that Home Assistant itself uses.
 
 ## Files in `custom_components/lidl_coupons/`
 
 - `api.py`: sign-in and requests. `rules.py`: which coupons can be activated. `receipts.py`: receipt parser.
-  `points.py`: balance and rewards. `offers.py`: weekly offers. `diagnostics.py`: only settings and counts, never names,
+  `points.py`: balance and rewards. `offers.py`: weekly offers. `leaflets.py`: leaflets. `diagnostics.py`: only settings and counts, never names,
   store or amounts.
 - `coordinator.py`: refresh every 6 hours, activation, receipts. A receipt problem must never stop the coupons.
   Problems that last a day become a repair message, because the tests cannot see changes at Lidl.
 - `web.py`: page with the sign-in bookmark, and the address that receives its code (both without login, so they only
   accept the random state of a running sign-in).
 - `config_flow.py`: country, sign-in, signing in again, and the store for the offers. `sensor.py`, `switch.py`, `button.py`,
-  `select.py`: entities.
+  `select.py`, `todo.py` (turn a coupon on or off), `image.py` (card as QR code): entities.
 - Texts: keep `strings.json` and `translations/en.json` the same, and update `translations/nl.json` too.
 
 ## What we know about the Lidl interface
@@ -51,7 +53,7 @@ receipts. Unofficial. Only the Netherlands is tested; other countries are experi
 - Points (`mypoints.lidl.com`): the reward list is empty without `include=items`, has no names with `nl-NL` instead of
   `nl`, and starts at page 1. Its order is Lidl's own *Recommended*, so keep it. The exchange request has not been confirmed with a real exchange (2026-12-22).
 - The frontend only opens an external step with an absolute address, hence `HA-Frontend-Base` in `web.py`.
-- Offers and stores are public: no token, only `Accept-Language`. Use `nl`; `nl-NL` gives English names. Worked for one
+- Offers, leaflets and stores are public: no token, only `Accept-Language`. Use `nl`; `nl-NL` gives English names. Worked for one
   store in each of the 30 countries (2026-12-22).
 - In the browser Ardia the bookmark cannot be dragged, but it works when its link is pasted into a new bookmark
   (confirmed with a real sign-in, 2026-12-22).
@@ -68,7 +70,7 @@ uv pip install --python .venv/bin/python 'pytest-homeassistant[bluetooth]'
 ```
 
 GitHub runs the tests, hassfest and the HACS check on every push to `main` and every week, always with the newest
-Home Assistant. Low maintenance is a goal: there are no dependencies, so no Renovate or Dependabot.
+Home Assistant. Low maintenance is a goal: the only dependency follows Home Assistant, so no Renovate or Dependabot.
 
 **Release:** raise `version` in `manifest.json` and push to `main`. When all checks pass GitHub makes the release. A version
 with a `b` in it (`1.0.0b1`) becomes a pre-release. Users only get released versions.
@@ -79,6 +81,5 @@ Keep the README short and in plain English: install, what you get, privacy.
 
 ## Ideas for later
 
-Lidl Plus card as a QR code (personal number, may need a wider scope), turning a coupon off again
-(`DELETE v2/promotions/{id}/activation`), and coupons from `home.lidlplus.com/api/v2/{country}/home/logged`.
-None of these has been tested.
+Coupons from `home.lidlplus.com/api/v2/{country}/home/logged` (a POST with the store and `modules: promotions`), if they
+turn out to give more than the list we have. Not tested.

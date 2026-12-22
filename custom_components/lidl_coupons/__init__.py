@@ -12,7 +12,14 @@ from .coordinator import (
     async_forget_trouble,
 )
 
-PLATFORMS = [Platform.BUTTON, Platform.SELECT, Platform.SENSOR, Platform.SWITCH]
+PLATFORMS = [
+    Platform.BUTTON,
+    Platform.IMAGE,
+    Platform.SELECT,
+    Platform.SENSOR,
+    Platform.SWITCH,
+    Platform.TODO,
+]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: LidlConfigEntry) -> bool:
@@ -27,7 +34,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: LidlConfigEntry) -> bool
             if entity_id := registry.async_get_entity_id(platform, DOMAIN, unique_id):
                 registry.async_remove(entity_id)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    if coordinator.data.available and coordinator.is_on(CONF_AUTO_ACTIVATE):
+    todo = coordinator.to_activate(coordinator.data.coupons)
+    if todo and coordinator.is_on(CONF_AUTO_ACTIVATE):
         # Many coupons take a while, so do not keep Home Assistant waiting.
         entry.async_create_background_task(
             hass, coordinator.async_refresh(), "lidl_coupons_activate"

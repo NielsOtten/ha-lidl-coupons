@@ -12,9 +12,14 @@ CONF_AUTO_ACTIVATE = "auto_activate"
 CONF_RECEIPTS = "receipts"
 CONF_POINTS = "points"
 CONF_OFFERS = "offers"
+CONF_LEAFLETS = "leaflets"
+CONF_CARD = "card"
 CONF_STORE = "store"
 CONF_EXCHANGE = "exchange"  # off: spending points must be a deliberate choice
-SETTINGS = (CONF_AUTO_ACTIVATE, CONF_RECEIPTS, CONF_POINTS, CONF_OFFERS)
+CONF_KEPT_OFF = "kept_off"  # coupons that the user turned off
+OPTIONAL = (CONF_RECEIPTS, CONF_POINTS, CONF_OFFERS, CONF_LEAFLETS, CONF_CARD)
+SETTINGS = (CONF_AUTO_ACTIVATE, *OPTIONAL)
+PARTS = ("coupons", *OPTIONAL)  # can have a problem
 CONF_CALLBACK = "callback_url"
 
 DEFAULT_COUNTRY = "NL"
@@ -58,7 +63,6 @@ MAX_REWARD_PAGES = 30
 CHOICE_SECONDS = 600
 RETRY_SETUP = timedelta(hours=1)  # when Lidl answers, but not with coupons
 REPORT_AFTER = timedelta(hours=24)
-PARTS = ("coupons", CONF_RECEIPTS, CONF_POINTS, CONF_OFFERS)  # can have a problem
 
 
 def language_for(country: str, preferred: str) -> str:

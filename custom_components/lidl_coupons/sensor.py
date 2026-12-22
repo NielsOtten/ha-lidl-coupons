@@ -12,7 +12,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_OFFERS, CONF_POINTS, CONF_RECEIPTS
+from .const import CONF_LEAFLETS, CONF_OFFERS, CONF_POINTS, CONF_RECEIPTS
 from .coordinator import LidlConfigEntry
 from .entity import LidlEntity, LidlPartEntity
 
@@ -34,6 +34,7 @@ async def async_setup_entry(
             LidlPointsSensor(coordinator, "points"),
             LidlRewardsSensor(coordinator, "rewards"),
             LidlOffersSensor(coordinator, "offers"),
+            LidlLeafletsSensor(coordinator, "leaflets"),
         ]
     )
 
@@ -163,3 +164,21 @@ class LidlOffersSensor(LidlPartEntity, SensorEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return all offers, also those that start later."""
         return {"store": self.part.store, "offers": self.part.items}
+
+
+class LidlLeafletsSensor(LidlPartEntity, SensorEntity):
+    """Number of leaflets, with a link to each."""
+
+    _part = CONF_LEAFLETS
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _unrecorded_attributes = frozenset({"leaflets"})
+
+    @property
+    def native_value(self) -> int:
+        """Return the number."""
+        return len(self.part)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the leaflets."""
+        return {"leaflets": self.part}

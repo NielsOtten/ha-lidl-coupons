@@ -23,6 +23,9 @@ from .api import SHAPE_ERRORS, LidlAuthError, LidlClient, LidlError, LidlUnreach
 from .const import (
     CHOICE_SECONDS,
     CONF_AUTO_ACTIVATE,
+    CONF_CARD,
+    CONF_KEPT_OFF,
+    CONF_LEAFLETS,
     CONF_OFFERS,
     CONF_POINTS,
     CONF_RECEIPTS,
@@ -77,11 +80,27 @@ def async_delete_issues(hass: HomeAssistant) -> None:
 class LidlData:
     """What the entities show."""
 
-    active: list[dict[str, Any]]
-    available: list[dict[str, Any]]
+    coupons: list[dict[str, Any]]  # as Lidl gives them
     receipts: Receipts | None
     points: Points | None
     offers: Offers | None
+    leaflets: list[dict[str, Any]] | None
+    card: str | None
+
+    @property
+    def active(self) -> list[dict[str, Any]]:
+        """Return the coupons that are on."""
+        return [_show(c) for c in self.coupons if is_active(c)]
+
+    @property
+    def available(self) -> list[dict[str, Any]]:
+        """Return the coupons that can be turned on."""
+        return [_show(c) for c in self.coupons if can_activate(c)]
+
+    @property
+    def shown(self) -> list[dict[str, Any]]:
+        """Return both kinds, in the order of Lidl."""
+        return [c for c in self.coupons if is_active(c) or can_activate(c)]
 
 
 def _show(coupon: dict[str, Any]) -> dict[str, Any]:
@@ -103,6 +122,7 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
         )
         self._activate_once = False
         self._refused = False
+        self._changed: dict[str, bool] = {}  # by hand, while refreshing
         self._trouble = hass.data.setdefault(TROUBLE, {}).setdefault(
             entry.entry_id, Trouble()
         )
@@ -142,6 +162,53 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="not_activated"
             )
+
+    @property
+    def _kept_off(self) -> list[str]:
+        return self.config_entry.options.get(CONF_KEPT_OFF, [])
+
+    def to_activate(self, coupons: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Return what can be activated, except what the user turned off."""
+        kept_off = self._kept_off
+        return [c for c in coupons if can_activate(c) and str(c["id"]) not in kept_off]
+
+    @callback
+    def _keep_off(self, ids: list[str]) -> None:
+        if ids != self._kept_off:
+            self.hass.config_entries.async_update_entry(
+                self.config_entry,
+                options={**self.config_entry.options, CONF_KEPT_OFF: ids},
+            )
+
+    async def async_set_coupon(self, coupon_id: str, on: bool) -> None:
+        """Turn one coupon on or off by hand. What was turned off stays off."""
+        coupon = next(
+            (c for c in self.data.shown if str(c.get("id")) == coupon_id), None
+        )
+        if coupon is None or is_active(coupon) == on:
+            return
+        if not on:  # first, so that a running refresh does not turn it on again
+            self._keep_off([*self._kept_off, coupon_id])
+        try:
+            await (self.client.activate if on else self.client.deactivate)(coupon_id)
+        except LidlError as err:
+            if not on:
+                self._keep_off([item for item in self._kept_off if item != coupon_id])
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="not_changed"
+            ) from err
+        if on:
+            self._keep_off([item for item in self._kept_off if item != coupon_id])
+        self._changed[coupon_id] = on
+        self._apply_changes(self.data.coupons)
+        self.async_update_listeners()
+        await asyncio.sleep(PAUSE)
+
+    def _apply_changes(self, coupons: list[dict[str, Any]]) -> None:
+        """Lidl may have sent this list before the user changed a coupon."""
+        for coupon in coupons:
+            if (on := self._changed.get(str(coupon.get("id")))) is not None:
+                coupon["isActivated"] = on
 
     @callback
     def stopped(self, part: str) -> None:
@@ -273,9 +340,13 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
         )
         self._activate_once = self._activation_failed = self._refused = False
         self._store = None  # the store follows the newest receipt
+        self._changed = {}
         try:
             coupons = await self.client.coupons()
             works = True
+            # Forget the coupons that are gone.
+            ids = {str(coupon.get("id")) for coupon in coupons}
+            self._keep_off([item for item in self._kept_off if item in ids])
             if activate:
                 done, failed = await self._activate(coupons)
                 self._activation_failed = self._refused or (failed > 0 and not done)
@@ -283,8 +354,6 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
                 works = done > 0 or failed < 2
                 if done:
                     coupons = await self._confirmed(coupons)
-            active = [_show(c) for c in coupons if is_active(c)]
-            available = [_show(c) for c in coupons if can_activate(c)]
             self._report("coupons", works)
             parts = {
                 part: await self._optional(part, read)
@@ -292,6 +361,8 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
                     (CONF_RECEIPTS, self._receipts),
                     (CONF_POINTS, self._points),
                     (CONF_OFFERS, self._offers),
+                    (CONF_LEAFLETS, self.client.leaflets),
+                    (CONF_CARD, self._card),
                 )
             }
         except LidlAuthError as err:
@@ -308,8 +379,11 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
                 f"unknown shape of the coupons ({type(err).__name__})"
             ) from err
         # A switch can be turned off while its part is being read.
-        parts = {part: value if self.is_on(part) else None for part, value in parts.items()}
-        return LidlData(active, available, **parts)
+        parts = {
+            part: value if self.is_on(part) else None for part, value in parts.items()
+        }
+        self._apply_changes(coupons)
+        return LidlData(coupons, **parts)
 
     async def _confirmed(self, coupons: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Show what Lidl confirms. If it cannot be asked, keep the list we have."""
@@ -354,6 +428,10 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
         store = self.config_entry.options.get(CONF_STORE) or await self._store_code()
         return await self.client.offers(store)
 
+    async def _card(self) -> str:
+        """The card number stays the same, so read it once."""
+        return (self.data and self.data.card) or await self.client.card()
+
     async def _receipts(self) -> Receipts | None:
         old = self.data.receipts if self.data else None
         year = await self.client.receipts()
@@ -380,7 +458,9 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
     async def _activate(self, coupons: list[dict[str, Any]]) -> tuple[int, int]:
         """Return how many coupons were activated, and how many were not."""
         done = failed = in_a_row = 0
-        for coupon in [c for c in coupons if can_activate(c)][:MAX_PER_RUN]:
+        for coupon in self.to_activate(coupons)[:MAX_PER_RUN]:
+            if str(coupon["id"]) in self._kept_off:
+                continue  # turned off while this was running
             try:
                 await self.client.activate(str(coupon["id"]))
                 coupon["isActivated"] = True

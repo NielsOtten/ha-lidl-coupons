@@ -99,6 +99,10 @@
       "offers": {
         "name": "Offers",
         "unit_of_measurement": "offers"
+      },
+      "leaflets": {
+        "name": "Leaflets",
+        "unit_of_measurement": "leaflets"
       }
     },
     "switch": {
@@ -113,11 +117,27 @@
       },
       "offers": {
         "name": "Fetch offers"
+      },
+      "leaflets": {
+        "name": "Fetch leaflets"
+      },
+      "card": {
+        "name": "Fetch Lidl Plus card"
       }
     },
     "select": {
       "reward": {
         "name": "Reward"
+      }
+    },
+    "image": {
+      "card": {
+        "name": "Lidl Plus card"
+      }
+    },
+    "todo": {
+      "coupons": {
+        "name": "Coupons"
       }
     }
   },
@@ -137,6 +157,14 @@
     "offers_problem": {
       "title": "Lidl offers are not working",
       "description": "Offers could not be read for a day. Lidl may have an outage or may have changed something. Coupons are handled separately. Check for an update of Lidl Coupons first."
+    },
+    "leaflets_problem": {
+      "title": "Lidl leaflets are not working",
+      "description": "Leaflets could not be read for a day. Lidl may have an outage or may have changed something. Coupons are handled separately. Check for an update of Lidl Coupons first."
+    },
+    "card_problem": {
+      "title": "The Lidl Plus card is not working",
+      "description": "The card could not be read for a day. Lidl may have an outage or may have changed something. Coupons are handled separately. Check for an update of Lidl Coupons first."
     }
   },
   "exceptions": {
@@ -154,6 +182,9 @@
     },
     "not_activated": {
       "message": "The coupons were not activated, or only some of them. Please try again later."
+    },
+    "not_changed": {
+      "message": "Lidl did not change the coupon. Please try again later."
     }
   }
 }

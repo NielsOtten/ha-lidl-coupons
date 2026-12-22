@@ -797,3 +797,143 @@ async def test_removing_deletes_the_repair_message(hass, aioclient_mock, freezer
     assert ir.async_get(hass).async_get_issue(DOMAIN, "coupons_problem")
     await hass.config_entries.async_remove(entry.entry_id)
     assert not ir.async_get(hass).async_get_issue(DOMAIN, "coupons_problem")
+
+
+TODO = "todo.lidl_coupons_coupons"
+
+
+async def tick(hass, item, on):
+    await hass.services.async_call(
+        "todo", "update_item",
+        {"entity_id": TODO, "item": item, "status": "completed" if on else "needs_action"},
+        blocking=True)
+
+
+async def items(hass):
+    answer = await hass.services.async_call(
+        "todo", "get_items", {"entity_id": TODO, "status": ["completed", "needs_action"]},
+        blocking=True, return_response=True)
+    return {i["uid"]: i["status"] for i in answer[TODO]["items"]}
+
+
+async def test_coupon_that_is_turned_off_stays_off(hass, aioclient_mock):
+    coupons = [coupon("a", isActivated=True), coupon("b", isActivated=True), coupon("c", type="Assignable")]
+    lidl(aioclient_mock, coupons)
+    aioclient_mock.delete(f"{api.COUPONS_URL}/v2/promotions/a/activation", status=204)
+    entry = await setup(hass)
+    assert await items(hass) == {"a": "completed", "b": "completed"}
+    await tick(hass, "a", False)
+    assert await items(hass) == {"a": "needs_action", "b": "completed"}
+    assert hass.states.get("sensor.lidl_coupons_active_coupons").state == "1"
+    assert entry.options["kept_off"] == ["a"]
+    # Not turned on again by a refresh, the button or a restart.
+    aioclient_mock.clear_requests()
+    coupons[0]["isActivated"] = False
+    lidl(aioclient_mock, coupons)
+    await hass.services.async_call(
+        "button", "press", {"entity_id": "button.lidl_coupons_activate_coupons"}, blocking=True)
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert activations(aioclient_mock) == []
+    assert await items(hass) == {"a": "needs_action", "b": "completed"}
+    # Until the user ticks it.
+    await tick(hass, "a", True)
+    assert [c[0] for c in activations(aioclient_mock)] == ["POST"]
+    assert await items(hass) == {"a": "completed", "b": "completed"}
+    assert entry.options["kept_off"] == []
+
+
+async def test_failed_change_changes_nothing(hass, aioclient_mock):
+    lidl(aioclient_mock, [coupon("a", isActivated=True)])
+    aioclient_mock.delete(f"{api.COUPONS_URL}/v2/promotions/a/activation", status=500)
+    entry = await setup(hass)
+    with pytest.raises(HomeAssistantError) as err:
+        await tick(hass, "a", False)
+    assert err.value.translation_key == "not_changed"
+    assert await items(hass) == {"a": "completed"}
+    assert entry.options["kept_off"] == []
+    # Another name is not a change.
+    await hass.services.async_call(
+        "todo", "update_item", {"entity_id": TODO, "item": "a", "rename": "x"}, blocking=True)
+    assert len(activations(aioclient_mock)) == 1
+
+
+async def test_change_during_a_refresh_is_kept(hass, aioclient_mock):
+    lidl(aioclient_mock, [coupon("a", isActivated=True)])
+    aioclient_mock.delete(f"{api.COUPONS_URL}/v2/promotions/a/activation", status=204)
+    entry = await setup(hass)
+    lidl_coordinator = entry.runtime_data
+    fetched, go = asyncio.Event(), asyncio.Event()
+
+    async def slow(*_):
+        fetched.set()
+        await go.wait()
+
+    with patch.object(lidl_coordinator, "_optional", slow):
+        refresh = hass.async_create_task(lidl_coordinator.async_refresh())
+        await fetched.wait()
+        await tick(hass, "a", False)
+        go.set()
+        await refresh
+    assert await items(hass) == {"a": "needs_action"}
+
+
+async def test_forgets_coupons_that_are_gone(hass, aioclient_mock):
+    lidl(aioclient_mock, [coupon("a", isActivated=True)])
+    entry = await setup(hass, kept_off=["a", "old"])
+    assert entry.options["kept_off"] == ["a"]
+
+
+FLYER = {
+    "id": "f", "title": "21/12 - 27/12", "name": "Folder - Week 52",
+    "startDate": "2026-12-17T00:00:00", "endDate": "2026-12-27T00:00:00",
+    "offerStartDate": "2026-12-21T00:00:00", "offerEndDate": "2026-12-27T00:00:00",
+    "viewUrl": "https://www.lidl.nl/l/folders/x/ar/0", "thumbnailUrl": "https://x/y.jpg",
+}
+
+
+async def test_leaflets(hass, aioclient_mock):
+    lidl(aioclient_mock, [])
+    address = f"{api.LEAFLETS_URL}/NL/Brochures"
+    aioclient_mock.get(address, json=[{"id": "", "name": "Folders", "flyers": [FLYER]}])
+    await setup(hass, leaflets=True)
+    state = hass.states.get("sensor.lidl_coupons_leaflets")
+    assert state.state == "1"
+    assert state.attributes["leaflets"] == [{
+        "name": "Folder - Week 52", "title": "21/12 - 27/12", "from": "2026-12-21",
+        "until": "2026-12-27", "url": FLYER["viewUrl"], "image": FLYER["thumbnailUrl"]}]
+    assert "Authorization" not in calls(aioclient_mock, address)[0][3]
+
+
+async def test_card(hass, aioclient_mock, hass_client, caplog):
+    number = "00123456789012345"
+    lidl(aioclient_mock, [])
+    address = f"{api.CARD_URL}/NL/loyalty"
+    aioclient_mock.get(address, text=number)
+    entry = await setup(hass, card=True)
+    state = hass.states.get("image.lidl_coupons_lidl_plus_card")
+    assert number not in str(state.as_dict()) and number not in caplog.text
+    assert entry.runtime_data.data.card == number
+    picture = await (await hass_client()).get("/api/image_proxy/image.lidl_coupons_lidl_plus_card")
+    assert picture.content_type == "image/svg+xml" and b"<svg" in await picture.read()
+    report = await diagnostics.async_get_config_entry_diagnostics(hass, entry)
+    assert report["counts"]["card_read"] and number not in json.dumps(report)
+    # The number does not change, so it is asked once.
+    await entry.runtime_data.async_refresh()
+    assert len(calls(aioclient_mock, address)) == 1
+
+
+@pytest.mark.parametrize("answer", [{"json": {"other": 1}}, {"json": ""}, {"status": 403}])
+async def test_broken_card_does_not_stop_coupons(hass, aioclient_mock, answer):
+    lidl(aioclient_mock, [coupon("a")])
+    aioclient_mock.get(f"{api.CARD_URL}/NL/loyalty", **answer)
+    entry = await setup(hass, card=True)
+    assert entry.state is ConfigEntryState.LOADED
+    assert hass.states.get("image.lidl_coupons_lidl_plus_card").state == "unavailable"
+    assert len(activations(aioclient_mock)) == 1
+
+
+async def test_card_and_leaflets_are_off_by_default(hass, aioclient_mock):
+    lidl(aioclient_mock, [])
+    await setup(hass)
+    assert not calls(aioclient_mock, "/loyalty") and not calls(aioclient_mock, "Brochures")
