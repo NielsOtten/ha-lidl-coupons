@@ -7,21 +7,36 @@ from typing import Any
 
 import voluptuous as vol
 
-from homeassistant.config_entries import SOURCE_REAUTH, ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    SOURCE_REAUTH,
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlowWithReload,
+)
 from homeassistant.const import CONF_COUNTRY, CONF_LANGUAGE
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.selector import CountrySelector, CountrySelectorConfig
+from homeassistant.helpers.selector import (
+    CountrySelector,
+    CountrySelectorConfig,
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+)
 
 from .api import LidlClient, LidlError, Login
 from .const import (
     CONF_CALLBACK,
     CONF_REFRESH_TOKEN,
+    CONF_STORE,
     COUNTRIES,
     DEFAULT_COUNTRY,
     DOMAIN,
     language_for,
 )
+from .offers import store_label
 from .web import async_forget, async_wait_for
 
 
@@ -33,6 +48,12 @@ class LidlConfigFlow(ConfigFlow, domain=DOMAIN):
     _code: str | None = None
     _country = DEFAULT_COUNTRY
     _language = COUNTRIES[DEFAULT_COUNTRY][0]
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> LidlOptionsFlow:
+        """Return the settings."""
+        return LidlOptionsFlow()
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -141,3 +162,45 @@ class LidlConfigFlow(ConfigFlow, domain=DOMAIN):
         self._country = entry_data.get(CONF_COUNTRY, DEFAULT_COUNTRY)
         self._language = entry_data.get(CONF_LANGUAGE, COUNTRIES[self._country][0])
         return await self.async_step_method()
+
+
+class LidlOptionsFlow(OptionsFlowWithReload):
+    """Choose the store for the offers."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show the stores of the country. An empty choice means: the latest receipt."""
+        if user_input is not None:
+            # The switches are stored in the same options.
+            options = {k: v for k, v in self.config_entry.options.items() if k != CONF_STORE}
+            return self.async_create_entry(data={**options, **user_input})
+        country = self.config_entry.data.get(CONF_COUNTRY, DEFAULT_COUNTRY)
+        client = LidlClient(
+            async_get_clientsession(self.hass),
+            country,
+            self.config_entry.data.get(CONF_LANGUAGE, COUNTRIES[country][0]),
+        )
+        try:
+            stores = [
+                SelectOptionDict(value=store["storeKey"], label=store_label(store))
+                for store in await client.stores()
+            ]
+        except (LidlError, KeyError, TypeError, AttributeError):
+            return self.async_abort(reason="cannot_connect")
+        schema = vol.Schema(
+            {
+                vol.Optional(CONF_STORE): SelectSelector(
+                    SelectSelectorConfig(
+                        options=sorted(stores, key=lambda store: store["label"]),
+                        mode=SelectSelectorMode.DROPDOWN,
+                    )
+                )
+            }
+        )
+        return self.async_show_form(
+            step_id="init",
+            data_schema=self.add_suggested_values_to_schema(
+                schema, self.config_entry.options
+            ),
+        )

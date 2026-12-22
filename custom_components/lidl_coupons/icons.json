@@ -29,6 +29,9 @@
       },
       "rewards": {
         "default": "mdi:gift"
+      },
+      "offers": {
+        "default": "mdi:tag-multiple"
       }
     },
     "switch": {
@@ -40,6 +43,9 @@
       },
       "points": {
         "default": "mdi:star-check"
+      },
+      "offers": {
+        "default": "mdi:tag-check"
       }
     },
     "select": {

@@ -43,6 +43,20 @@
       "cannot_connect": "Lidl is unreachable. Please try again later."
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Store for the offers",
+        "description": "Type your town or street to search. Leave empty to use the store of your latest receipt.",
+        "data": {
+          "store": "Store"
+        }
+      }
+    },
+    "abort": {
+      "cannot_connect": "Lidl is unreachable. Please try again later."
+    }
+  },
   "entity": {
     "button": {
       "activate": {
@@ -77,6 +91,10 @@
       "rewards": {
         "name": "Available rewards",
         "unit_of_measurement": "rewards"
+      },
+      "offers": {
+        "name": "Offers",
+        "unit_of_measurement": "offers"
       }
     },
     "switch": {
@@ -88,6 +106,9 @@
       },
       "points": {
         "name": "Fetch points"
+      },
+      "offers": {
+        "name": "Fetch offers"
       }
     },
     "select": {
@@ -108,6 +129,10 @@
     "points_problem": {
       "title": "Lidl points are not working",
       "description": "Points could not be read for a day. Lidl may have an outage or may have changed something. Coupons are handled separately. Check for an update of Lidl Coupons first."
+    },
+    "offers_problem": {
+      "title": "Lidl offers are not working",
+      "description": "Offers could not be read for a day. Lidl may have an outage or may have changed something. Coupons are handled separately. Check for an update of Lidl Coupons first."
     }
   },
   "exceptions": {

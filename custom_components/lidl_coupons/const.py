@@ -7,6 +7,8 @@ CONF_REFRESH_TOKEN = "refresh_token"
 CONF_AUTO_ACTIVATE = "auto_activate"
 CONF_RECEIPTS = "receipts"
 CONF_POINTS = "points"
+CONF_OFFERS = "offers"
+CONF_STORE = "store"
 CONF_CALLBACK = "callback_url"
 
 DEFAULT_COUNTRY = "NL"

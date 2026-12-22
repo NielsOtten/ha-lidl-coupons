@@ -1,4 +1,4 @@
-"""Sensors for coupons, receipts and points."""
+"""Sensors for coupons, receipts, points and offers."""
 
 from collections.abc import Callable
 from datetime import datetime
@@ -42,6 +42,7 @@ async def async_setup_entry(
         [
             LidlPointsSensor(entry.runtime_data, "points"),
             LidlRewardsSensor(entry.runtime_data, "rewards"),
+            LidlOffersSensor(entry.runtime_data, "offers"),
         ]
     )
 
@@ -167,4 +168,32 @@ class LidlRewardsSensor(LidlPointsSensor):
                 {"name": r.name, "points": r.points, "available": r.available}
                 for r in points.rewards
             ]
+        }
+
+
+class LidlOffersSensor(LidlEntity, SensorEntity):
+    """Number of offers that are valid now, with the full list."""
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _unrecorded_attributes = frozenset({"store", "offers"})
+
+    @property
+    def available(self) -> bool:
+        """Return whether there are offers to show."""
+        return super().available and self.coordinator.data.offers is not None
+
+    @property
+    def native_value(self) -> int | None:
+        """Return the number."""
+        offers = self.coordinator.data.offers
+        return offers.current(dt_util.utcnow()) if offers else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return all offers, also those that start later."""
+        if not (offers := self.coordinator.data.offers):
+            return None
+        return {
+            "store": offers.store,
+            "offers": offers.items,
         }

@@ -22,12 +22,13 @@ receipts. Unofficial. Only the Netherlands is tested; other countries are experi
 ## Files in `custom_components/lidl_coupons/`
 
 - `api.py`: sign-in and requests. `rules.py`: which coupons can be activated. `receipts.py`: receipt parser.
-  `points.py`: balance and rewards.
+  `points.py`: balance and rewards. `offers.py`: weekly offers. `diagnostics.py`: only settings and counts, never names,
+  store or amounts.
 - `coordinator.py`: refresh every 6 hours, activation, receipts. A receipt problem must never stop the coupons.
   Problems that last a day become a repair message, because the tests cannot see changes at Lidl.
 - `web.py`: page with the sign-in bookmark, and the address that receives its code (both without login, so they only
   accept the random state of a running sign-in).
-- `config_flow.py`: country, sign-in and signing in again. `sensor.py`, `switch.py`, `button.py`,
+- `config_flow.py`: country, sign-in, signing in again, and the store for the offers. `sensor.py`, `switch.py`, `button.py`,
   `select.py`: entities.
 - Texts: keep `strings.json` and `translations/en.json` the same, and update `translations/nl.json` too.
 
@@ -45,6 +46,9 @@ receipts. Unofficial. Only the Netherlands is tested; other countries are experi
   `accounts.lidl.com`. Device-code sign-in is refused (`unauthorized_client`, checked 2026-12-22).
 - Points (`mypoints.lidl.com`): the reward list is empty without `include=items`, has no names with `nl-NL` instead of
   `nl`, and starts at page 1. The exchange request has not been confirmed with a real exchange (2026-12-22).
+- The frontend only opens an external step with an absolute address, hence `HA-Frontend-Base` in `web.py`.
+- Offers and stores are public: no token, only `Accept-Language`. Use `nl`; `nl-NL` gives English names. Worked for one
+  store in each of the 30 countries (2026-12-22).
 - Entries made before 0.2.0 have no country; they mean NL.
 
 ## Tests
@@ -64,3 +68,9 @@ Assistant test package. Low maintenance is a goal: there are no dependencies, so
 `manifest.json`, push, wait for green, then `gh release create vX.Y.Z --generate-notes`. Users only get released versions.
 
 Keep the README short and in plain English: install, what you get, privacy.
+
+## Ideas for later
+
+Lidl Plus card as a QR code (personal number, may need a wider scope), turning a coupon off again
+(`DELETE v2/promotions/{id}/activation`), and coupons from `home.lidlplus.com/api/v2/{country}/home/logged`.
+None of these has been tested.

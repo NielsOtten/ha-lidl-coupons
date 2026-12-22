@@ -20,19 +20,24 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 import aiohttp
 
 from .const import MAX_REWARD_PAGES
+from .offers import Offers, read_offers
 from .points import Points, Reward, read_points
 
 AUTHORIZE_URL = "https://accounts.lidl.com/connect/authorize"
 TOKEN_URL = "https://accounts.lidl.com/connect/token"
 COUPONS_URL = "https://coupons.lidlplus.com/app/api"
 SEGMENTS_URL = "https://segments.lidlplus.com/api/v1/usersegments"
+STORES_URL = "https://stores.lidlplus.com/api/v4"
+OFFERS_URL = "https://offers.lidlplus.com/app/api/v4"
 TICKETS_URL = "https://tickets.lidlplus.com/api/v3"
 POINTS_URL = "https://mypoints.lidl.com/mobile-bff/api"
 ALLOWED_HOSTS = {
     "accounts.lidl.com",
     "coupons.lidlplus.com",
     "mypoints.lidl.com",
+    "offers.lidlplus.com",
     "segments.lidlplus.com",
+    "stores.lidlplus.com",
     "tickets.lidlplus.com",
 }
 
@@ -293,6 +298,30 @@ class LidlClient:
         if not isinstance(answer, dict):
             raise LidlError("the receipt has an unknown shape")
         return answer
+
+    async def _public(self, url: str) -> Any:
+        """Read public information. Deliberately without the sign-in."""
+        return await self._request(
+            "GET",
+            url,
+            {
+                "Accept": "application/json",
+                "Accept-Language": self._language,
+                "User-Agent": "ha-lidl-coupons",
+            },
+        )
+
+    async def stores(self) -> list[dict[str, Any]]:
+        """Return all stores of the country."""
+        answer = await self._public(f"{STORES_URL}/{self._country}")
+        if not isinstance(answer, list):
+            raise LidlError("the store list has an unknown shape")
+        return answer
+
+    async def offers(self, store: str) -> Offers:
+        """Return the weekly offers of a store."""
+        address = f"{OFFERS_URL}/{self._country}/{quote(store, safe='')}/offers"
+        return read_offers(store, await self._public(address))
 
     async def points(self, store: str) -> Points:
         """Return the balance and all rewards."""

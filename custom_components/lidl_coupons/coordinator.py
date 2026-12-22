@@ -1,8 +1,9 @@
-"""Fetches coupons, activates them, and optionally reads receipts and points."""
+"""Fetches coupons, activates them, and optionally reads receipts, points and offers."""
 
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 import logging
@@ -22,9 +23,11 @@ from .api import LidlAuthError, LidlClient, LidlError
 from .const import (
     CHOICE_SECONDS,
     CONF_AUTO_ACTIVATE,
+    CONF_OFFERS,
     CONF_POINTS,
     CONF_RECEIPTS,
     CONF_REFRESH_TOKEN,
+    CONF_STORE,
     COUNTRIES,
     DEFAULT_COUNTRY,
     DOMAIN,
@@ -32,6 +35,7 @@ from .const import (
     REPORT_AFTER,
     UPDATE_INTERVAL,
 )
+from .offers import Offers
 from .points import Points
 from .receipts import Receipts, month_sum, newest, summary
 from .rules import can_activate, describe, is_active
@@ -50,6 +54,7 @@ class LidlData:
     available: list[str] = field(default_factory=list)
     receipts: Receipts | None = None
     points: Points | None = None
+    offers: Offers | None = None
 
 
 class LidlCoordinator(DataUpdateCoordinator[LidlData]):
@@ -86,25 +91,19 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
             data={**self.config_entry.data, CONF_REFRESH_TOKEN: token},
         )
 
-    @property
-    def auto_activate(self) -> bool:
-        """Return whether new coupons are activated by themselves."""
-        return self.config_entry.options.get(CONF_AUTO_ACTIVATE, True)
+    def is_on(self, setting: str) -> bool:
+        """Return a setting. Only activating is on unless the user asks for more."""
+        return self.config_entry.options.get(setting, setting == CONF_AUTO_ACTIVATE)
 
     @property
-    def receipts_on(self) -> bool:
-        """Return whether receipts may be fetched. Off unless the user asks for it."""
-        return self.config_entry.options.get(CONF_RECEIPTS, False)
+    def problems(self) -> dict[str, str]:
+        """Return since when parts do not work."""
+        return {part: since.isoformat() for part, since in self._failing_since.items()}
 
     async def async_activate_now(self) -> None:
         """Activate everything that can be activated, also when automatic is off."""
         self._activate_once = True
         await self.async_refresh()
-
-    @property
-    def points_on(self) -> bool:
-        """Return whether points may be fetched. Off unless the user asks for it."""
-        return self.config_entry.options.get(CONF_POINTS, False)
 
     @callback
     def stopped(self, part: str) -> None:
@@ -179,7 +178,7 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
                 await self.client.receipts(1)
             )
             if last is None:
-                raise LidlError("points need at least one receipt")
+                raise LidlError("no store chosen, and no receipt to take it from")
             self._store = last["storeCode"]
         return self._store
 
@@ -204,7 +203,7 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
             )
 
     async def _async_update_data(self) -> LidlData:
-        activate = self.auto_activate or self._activate_once
+        activate = self.is_on(CONF_AUTO_ACTIVATE) or self._activate_once
         self._activate_once = False
         try:
             coupons = await self.client.coupons()
@@ -214,8 +213,9 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
                 if works:
                     coupons = await self.client.coupons()  # show what Lidl confirms
             self._report("coupons", works)
-            receipts = await self._receipts() if self.receipts_on else None
-            points = await self._points() if self.points_on else None
+            receipts = await self._optional(CONF_RECEIPTS, self._receipts)
+            points = await self._optional(CONF_POINTS, self._points)
+            offers = await self._optional(CONF_OFFERS, self._offers)
         except LidlAuthError as err:
             raise ConfigEntryAuthFailed(str(err)) from err
         except LidlError as err:
@@ -226,58 +226,55 @@ class LidlCoordinator(DataUpdateCoordinator[LidlData]):
             available=[describe(c) for c in coupons if can_activate(c)],
             receipts=receipts,
             points=points,
+            offers=offers,
         )
 
-    async def _points(self) -> Points | None:
-        """Read the points. A problem here must not stop the coupons."""
+    async def _optional[T](self, part: str, read: Callable[[], Awaitable[T]]) -> T | None:
+        """Read an optional part. A problem here must not stop the coupons."""
+        if not self.is_on(part):
+            return None
         try:
-            result = await self.client.points(await self._store_code())
+            result = await read()
         except LidlAuthError:
             raise
         except LidlError as err:
-            _LOGGER.warning("Could not read the points: %s", err)
+            _LOGGER.warning("Could not read the %s: %s", part, err)
         except (KeyError, TypeError, ValueError, AttributeError) as err:
-            _LOGGER.warning("Points have an unknown shape (%s)", type(err).__name__)
+            _LOGGER.warning("Unknown shape of the %s (%s)", part, type(err).__name__)
         else:
-            self._report("points", True)
+            self._report(part, True)
             return result
-        self._report("points", False)
-        return self.data.points if self.data else None
+        self._report(part, False)
+        return getattr(self.data, part) if self.data else None
+
+    async def _points(self) -> Points:
+        return await self.client.points(await self._store_code())
+
+    async def _offers(self) -> Offers:
+        store = self.config_entry.options.get(CONF_STORE) or await self._store_code()
+        return await self.client.offers(store)
 
     async def _receipts(self) -> Receipts | None:
-        """Read the receipts. A problem here must not stop the coupons."""
         old = self.data.receipts if self.data else None
-        try:
-            year = await self.client.receipts()
-            last = newest(year) or newest(await self.client.receipts(1))
-            if last is None:
-                self._report("receipts", True)
-                return None
-            if old and old.last_id == last["id"]:
-                details = old.last
-            else:
-                details = summary(
-                    await self.client.receipt(last["id"]), last["totalAmount"]
-                )
-            now = dt_util.now()
-            result = Receipts(
-                last_id=last["id"],
-                last_total=last["totalAmount"],
-                currency=last["currency"]["code"],
-                last=details,
-                month_spent=month_sum(year, "totalAmount", now),
-                month_saved=month_sum(year, "savings", now),
+        year = await self.client.receipts()
+        last = newest(year) or newest(await self.client.receipts(1))
+        if last is None:
+            return None
+        if old and old.last_id == last["id"]:
+            details = old.last
+        else:
+            details = summary(
+                await self.client.receipt(last["id"]), last["totalAmount"]
             )
-            self._report("receipts", True)
-            return result
-        except LidlAuthError:
-            raise
-        except LidlError as err:
-            _LOGGER.warning("Could not read the receipts: %s", err)
-        except (KeyError, TypeError, ValueError, AttributeError) as err:
-            _LOGGER.warning("Receipt has an unknown shape (%s)", type(err).__name__)
-        self._report("receipts", False)
-        return old
+        now = dt_util.now()
+        return Receipts(
+            last_id=last["id"],
+            last_total=last["totalAmount"],
+            currency=last["currency"]["code"],
+            last=details,
+            month_spent=month_sum(year, "totalAmount", now),
+            month_saved=month_sum(year, "savings", now),
+        )
 
     async def _activate(self, coupons: list[dict[str, Any]]) -> int:
         done = 0

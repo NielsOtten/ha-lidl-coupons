@@ -2,7 +2,8 @@
 
 # Lidl Coupons for Home Assistant
 
-Activates your Lidl Plus store coupons automatically. If you want, it also shows your receipts and Lidl points.
+Activates your Lidl Plus store coupons automatically. If you want, it also shows your receipts, your Lidl points
+and the weekly offers of your store.
 **You never enter your Lidl password in Home Assistant.**
 
 Unofficial and not connected to Lidl. Tested in the Netherlands; other Lidl Plus countries are experimental.
@@ -50,12 +51,18 @@ The address works once. Do not share it: response headers can also contain your 
 | **Fetch points** | Switch, off by default |
 | **Points** | Your balance, points on their way, and points about to expire |
 | **Available rewards** | How many you can get now, with the full list and prices in points |
+| **Fetch offers** | Switch, off by default |
+| **Offers** | How many are valid now, with the full list: price, old price, discount, dates and picture |
 | **Reward** and **Exchange points for the reward** | Choose a reward, then press the button |
 
 Coupons for other stores, for the web shop, or that need a choice in the app are left alone.
 Articles on a receipt are only shown if they add up to the total.
 
-If Lidl changes something and coupons, receipts or points stop working for a day, Home Assistant shows a repair message.
+If Lidl changes something and coupons, receipts, points or offers stop working for a day, Home Assistant shows a repair message.
+
+### Your store
+
+Offers come from the store of your latest receipt. For another store, choose **Configure** on the integration.
 
 ### Exchanging points
 
@@ -87,14 +94,30 @@ actions:
 Entity names follow the language of your Home Assistant, so pick yours from the list. You can also use the sensors as a
 trigger, for example to get a message when there are new coupons or a new receipt.
 
+A message when something you like is on offer:
+
+```yaml
+triggers:
+  - trigger: template
+    value_template: >
+      {{ state_attr('sensor.lidl_coupons_offers', 'offers') | default([], true)
+         | selectattr('name', 'search', 'coffee', ignorecase=true) | list | count > 0 }}
+actions:
+  - action: notify.notify
+    data:
+      message: Coffee is on offer at Lidl
+```
+
 ## Privacy
 
 - Home Assistant gets a one-time code, never your username or password.
 - It does not ask Lidl for your profile. The permission it does need covers coupons, receipts and points.
-- It only contacts Lidl: `accounts.lidl.com`, `coupons`, `segments` and `tickets.lidlplus.com`, and
-  `mypoints.lidl.com`.
+- It only contacts Lidl: `accounts.lidl.com`, `mypoints.lidl.com`, and `coupons`, `offers`, `segments`, `stores` and
+  `tickets.lidlplus.com`. Pictures of offers load from Lidl if you show them on a dashboard.
+- Offers and stores are public and are read without your account. Without a chosen store, your account is used to look up
+  the store of your latest receipt.
 - The sign-in token is stored unencrypted in Home Assistant and its backups, as with other integrations.
-- Receipts and points are only fetched if you turn them on. Points also need the store of your newest receipt.
+- Receipts, points and offers are only fetched if you turn them on. Points also need the store of your newest receipt.
 - Payment details and barcodes on receipts are not kept. Amounts go into the Home Assistant history; names of coupons
   and articles do not.
 
@@ -104,7 +127,9 @@ This uses the private interface of the Lidl Plus app. Lidl can change it at any 
 Lidl's terms and could get your account blocked.
 
 Does it work in your country, or not? Something wrong? [Open an issue](https://github.com/NielsOtten/ha-lidl-coupons/issues), but never post a callback
-address, token or receipt.
+address, token or receipt. **Download diagnostics** in the menu of the integration is safe to add: it only has settings
+and counts.
 
-Thanks to [Przemko92/home-assistant-lidlplus](https://github.com/Przemko92/home-assistant-lidlplus) and [hakimarun/lidl-plus-api](https://github.com/hakimarun/lidl-plus-api) and other public
+Thanks to [Przemko92/home-assistant-lidlplus](https://github.com/Przemko92/home-assistant-lidlplus), [hakimarun/lidl-plus-api](https://github.com/hakimarun/lidl-plus-api),
+[FaserF/ha-grocery-deals](https://github.com/FaserF/ha-grocery-deals) and other public
 projects for working out the interface. MIT licence.

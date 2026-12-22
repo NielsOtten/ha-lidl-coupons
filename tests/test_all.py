@@ -1,6 +1,7 @@
 """Tests against a fake Lidl; nothing leaves the machine."""
 
 import asyncio
+import json
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
@@ -10,7 +11,7 @@ from pytest_homeassistant_custom_component.common import (
     async_fire_time_changed,
 )
 
-from custom_components.lidl_coupons import api, coordinator, receipts
+from custom_components.lidl_coupons import api, coordinator, diagnostics, receipts
 from custom_components.lidl_coupons.const import DOMAIN
 from custom_components.lidl_coupons.rules import can_activate
 from homeassistant.config_entries import ConfigEntryState
@@ -487,3 +488,106 @@ async def test_broken_points_do_not_stop_coupons(hass, aioclient_mock):
     entry = await setup(hass, points=True)
     assert entry.state is ConfigEntryState.LOADED
     assert len(activations(aioclient_mock)) == 1
+
+
+def offer(title, start="2020-01-01T00:00:01Z", **extra):
+    return {"title": title, "brand": "Merk", "imageUrl": "https://static/x.jpg",
+            "startValidityDateUTC": start, "endValidityDateUTC": "2099-01-01T00:00:00Z",
+            "priceBox": {"priceSymbol": "€", "discountMessage": "25% KORTING",
+                         "largePartNumeric": 1.49, "smallPartNumeric": 1.99}, **extra}
+
+
+def offers(mock, store="NL0001", items=None):
+    mock.get(f"{api.OFFERS_URL}/NL/{store}/offers", json={"offers": items if items is not None else [
+        offer("Later", "2098-01-01T00:00:00Z"), offer("Koffie"),
+        offer("Wijn", priceBox={"largePartString": "vanaf 2,10"}), offer("Kaas", priceBox=None)]})
+
+
+def offer_calls(mock):
+    return [c for c in mock.mock_calls if str(c[1]).startswith(api.OFFERS_URL)]
+
+
+OFFERS = "sensor.lidl_coupons_offers"
+
+
+async def test_offers_are_off_by_default(hass, aioclient_mock):
+    lidl(aioclient_mock, [])
+    await setup(hass)
+    assert not offer_calls(aioclient_mock)
+    assert hass.states.get(OFFERS).state == "unavailable"
+
+
+async def test_offers_without_the_account(hass, aioclient_mock):
+    lidl(aioclient_mock, [])
+    offers(aioclient_mock, "NL0002")
+    await setup(hass, offers=True, store="NL0002")
+    state = hass.states.get(OFFERS)
+    assert state.state == "3" and len(state.attributes["offers"]) == 4
+    found = {o["name"]: o for o in state.attributes["offers"]}
+    assert found["Koffie"]["price"] == 1.49 and found["Koffie"]["old_price"] == 1.99
+    assert found["Koffie"]["unit"] == "€"
+    assert found["Wijn"]["price"] == "vanaf 2,10" and found["Kaas"]["price"] is None
+    assert "Authorization" not in offer_calls(aioclient_mock)[0][3]
+    assert not [c for c in aioclient_mock.mock_calls if str(c[1]).startswith(TICKETS)]
+
+
+async def test_offers_of_the_store_on_the_receipt(hass, aioclient_mock):
+    lidl(aioclient_mock, [])
+    points(aioclient_mock, [[]])
+    offers(aioclient_mock)
+    await setup(hass)
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": "switch.lidl_coupons_fetch_offers"}, blocking=True)
+    await hass.async_block_till_done()
+    assert hass.states.get(OFFERS).attributes["store"] == "NL0001"
+    await hass.services.async_call(
+        "switch", "turn_off", {"entity_id": "switch.lidl_coupons_fetch_offers"}, blocking=True)
+    assert hass.states.get(OFFERS).state == "unavailable"
+
+
+@pytest.mark.parametrize("items", [[{"changed": 1}], [offer("x", "odd")], [offer("x", "2020-01-01")]])
+async def test_broken_offers_do_not_stop_coupons(hass, aioclient_mock, items):
+    lidl(aioclient_mock, [coupon("a")])
+    offers(aioclient_mock, items=items)
+    entry = await setup(hass, offers=True, store="NL0001")
+    assert len(activations(aioclient_mock)) == 1
+    assert hass.states.get(OFFERS).state == "unavailable"
+    assert "offers" in entry.runtime_data.problems
+
+
+async def test_choose_store(hass, aioclient_mock):
+    lidl(aioclient_mock, [])
+    offers(aioclient_mock, "NL0002")
+    aioclient_mock.get(f"{api.STORES_URL}/NL", json=[
+        {"storeKey": "NL0002", "locality": "Dorp", "address": "Straat 1", "postalCode": "1234 AB"},
+        {"storeKey": "NL0003"}])
+    entry = await setup(hass, offers=True, points=False, store="NL0002")
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    choices = next(iter(form["data_schema"].schema.values())).config["options"]
+    assert choices[0] == {"value": "NL0002", "label": "Dorp, Straat 1, 1234 AB"}
+    await hass.config_entries.options.async_configure(form["flow_id"], {"store": "NL0002"})
+    assert entry.options == {"offers": True, "points": False, "store": "NL0002"}
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    await hass.config_entries.options.async_configure(form["flow_id"], {})
+    await hass.async_block_till_done()
+    assert "store" not in entry.options and entry.options["offers"] is True
+
+
+async def test_no_stores_when_lidl_is_away(hass, aioclient_mock):
+    lidl(aioclient_mock, [])
+    entry = await setup(hass)
+    aioclient_mock.get(f"{api.STORES_URL}/NL", status=500)
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    assert form["reason"] == "cannot_connect"
+
+
+async def test_diagnostics_have_nothing_personal(hass, aioclient_mock):
+    lidl(aioclient_mock, [coupon("geheim")])
+    points(aioclient_mock, PAGES, total=98765)
+    offers(aioclient_mock)
+    entry = await setup(hass, points=True, offers=True, store="NL0001")
+    result = await diagnostics.async_get_config_entry_diagnostics(hass, entry)
+    assert result["counts"]["rewards"] == 3 and result["counts"]["offers"] == 4
+    text = json.dumps(result)
+    for private in ("NL0001", "98765", "geheim", "old", "new", "acc"):
+        assert private not in text
