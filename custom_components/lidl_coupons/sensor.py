@@ -1,4 +1,4 @@
-"""Sensors for coupons and receipts."""
+"""Sensors for coupons, receipts and points."""
 
 from collections.abc import Callable
 from datetime import datetime
@@ -37,6 +37,12 @@ async def async_setup_entry(
     async_add_entities(
         LidlReceiptSensor(entry.runtime_data, key, value)
         for key, value in RECEIPT_VALUES.items()
+    )
+    async_add_entities(
+        [
+            LidlPointsSensor(entry.runtime_data, "points"),
+            LidlRewardsSensor(entry.runtime_data, "rewards"),
+        ]
     )
 
 
@@ -110,3 +116,55 @@ class LidlReceiptSensor(LidlEntity, SensorEntity):
         if self._attr_translation_key != "last_receipt" or not receipts:
             return None
         return receipts.last
+
+
+class LidlPointsSensor(LidlEntity, SensorEntity):
+    """The points balance. Unavailable while points are off."""
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    @property
+    def available(self) -> bool:
+        """Return whether there are points to show."""
+        return super().available and self.coordinator.data.points is not None
+
+    @property
+    def native_value(self) -> int | None:
+        """Return the balance."""
+        points = self.coordinator.data.points
+        return points.total if points else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return points that are on their way or about to expire."""
+        if not (points := self.coordinator.data.points):
+            return None
+        return {
+            "upcoming": points.upcoming,
+            "expiring": points.expiring,
+            "expiration_date": points.expires,
+        }
+
+
+class LidlRewardsSensor(LidlPointsSensor):
+    """Number of rewards that can be exchanged now, with the full list."""
+
+    _unrecorded_attributes = frozenset({"rewards"})
+
+    @property
+    def native_value(self) -> int | None:
+        """Return the number."""
+        points = self.coordinator.data.points
+        return sum(r.available for r in points.rewards) if points else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return all rewards."""
+        if not (points := self.coordinator.data.points):
+            return None
+        return {
+            "rewards": [
+                {"name": r.name, "points": r.points, "available": r.available}
+                for r in points.rewards
+            ]
+        }

@@ -5,7 +5,7 @@ from homeassistant.core import HomeAssistant
 
 from .coordinator import LidlConfigEntry, LidlCoordinator
 
-PLATFORMS = [Platform.BUTTON, Platform.SENSOR, Platform.SWITCH]
+PLATFORMS = [Platform.BUTTON, Platform.SELECT, Platform.SENSOR, Platform.SWITCH]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: LidlConfigEntry) -> bool:

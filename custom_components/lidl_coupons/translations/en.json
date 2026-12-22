@@ -46,6 +46,9 @@
     "button": {
       "activate": {
         "name": "Activate coupons"
+      },
+      "exchange": {
+        "name": "Exchange points for the reward"
       }
     },
     "sensor": {
@@ -65,6 +68,14 @@
       },
       "saved_this_month": {
         "name": "Lidl Plus savings this month"
+      },
+      "points": {
+        "name": "Points",
+        "unit_of_measurement": "points"
+      },
+      "rewards": {
+        "name": "Available rewards",
+        "unit_of_measurement": "rewards"
       }
     },
     "switch": {
@@ -73,6 +84,14 @@
       },
       "receipts": {
         "name": "Fetch receipts"
+      },
+      "points": {
+        "name": "Fetch points"
+      }
+    },
+    "select": {
+      "reward": {
+        "name": "Reward"
       }
     }
   },
@@ -84,6 +103,24 @@
     "receipts_problem": {
       "title": "Lidl receipts are not working",
       "description": "Receipts could not be read for a day. Lidl may have an outage or may have changed something. Coupons are handled separately. Check for an update of Lidl Coupons first."
+    },
+    "points_problem": {
+      "title": "Lidl points are not working",
+      "description": "Points could not be read for a day. Lidl may have an outage or may have changed something. Coupons are handled separately. Check for an update of Lidl Coupons first."
+    }
+  },
+  "exceptions": {
+    "no_reward": {
+      "message": "Choose a reward first. A choice is forgotten after 10 minutes."
+    },
+    "not_exchanged": {
+      "message": "The exchange did not go through. No points were spent."
+    },
+    "reward_changed": {
+      "message": "The price or availability of this reward changed. No points were spent. Choose again."
+    },
+    "exchange_unknown": {
+      "message": "It is unclear whether the exchange went through. Check the Lidl Plus app before you try again."
     }
   }
 }

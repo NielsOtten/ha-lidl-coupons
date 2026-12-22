@@ -6,6 +6,7 @@ DOMAIN = "lidl_coupons"
 CONF_REFRESH_TOKEN = "refresh_token"
 CONF_AUTO_ACTIVATE = "auto_activate"
 CONF_RECEIPTS = "receipts"
+CONF_POINTS = "points"
 CONF_CALLBACK = "callback_url"
 
 DEFAULT_COUNTRY = "NL"
@@ -44,6 +45,8 @@ COUNTRIES = {
 }
 UPDATE_INTERVAL = timedelta(hours=6)
 MAX_PER_RUN = 60
+MAX_REWARD_PAGES = 30
+CHOICE_SECONDS = 600
 REPORT_AFTER = timedelta(hours=24)
 
 

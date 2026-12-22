@@ -1,15 +1,20 @@
 """Tests against a fake Lidl; nothing leaves the machine."""
 
+import asyncio
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
 
 from custom_components.lidl_coupons import api, coordinator, receipts
 from custom_components.lidl_coupons.const import DOMAIN
 from custom_components.lidl_coupons.rules import can_activate
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.setup import async_setup_component
@@ -345,3 +350,127 @@ async def test_bookmark_expires_with_the_flow(hass, hass_client_no_auth):
     hass.config_entries.flow.async_abort(step["flow_id"])
     browser = await hass_client_no_auth()
     assert (await browser.get(step["url"])).status == 404
+
+
+EXCHANGE = f"{api.POINTS_URL}/v2/NL/exchange/"
+
+
+def reward(id_, name, points, **extra):
+    return {"id": id_, "summary": name, "points": points, "state": "Available",
+            "exchangeButtonIsEnabled": True, "isDisabled": False, "isBlocked": False, **extra}
+
+
+def points(mock, pages, total=500):
+    count = sum(len(p) for p in pages)
+    mock.get(f"{TICKETS}?yearOffset=0", json=[
+        {**ticket("new", "2026-12-16T10:49:10+00:00"), "storeCode": "NL0001"}])
+    mock.get(f"{api.POINTS_URL}/v2/NL/summary", json={"total": total, "upcoming": 24, "expired": 0})
+    for number, items in enumerate(pages, 1):
+        mock.get(
+            f"{api.POINTS_URL}/v10/NL/marketplace/all?languageCode=nl&storeId=NL0001"
+            f"&page={number}&include=items",
+            json={"items": items, "total": count, "pointsToExpire": 0, "nextExpirationDate": None})
+
+
+PAGES = [[reward("R2", "IJs", 600, state="InsufficientPoints"), reward("R1", "Prei", 40)],
+         [reward("R3", "Prei", 40)]]
+SELECT, EXCHANGE_BUTTON = "select.lidl_coupons_reward", "button.lidl_coupons_exchange_points_for_the_reward"
+
+
+def exchanges(mock):
+    return [str(c[1]) for c in mock.mock_calls if str(c[1]).startswith(EXCHANGE)]
+
+
+async def choose(hass, option="Prei (40)"):
+    await hass.services.async_call(
+        "select", "select_option", {"entity_id": SELECT, "option": option}, blocking=True)
+
+
+async def press(hass):
+    await hass.services.async_call("button", "press", {"entity_id": EXCHANGE_BUTTON}, blocking=True)
+
+
+async def test_points_are_off_by_default(hass, aioclient_mock):
+    lidl(aioclient_mock, [])
+    await setup(hass)
+    assert not [c for c in aioclient_mock.mock_calls if "mypoints" in str(c[1])]
+    assert hass.states.get("sensor.lidl_coupons_points").state == "unavailable"
+
+
+async def test_points_and_rewards(hass, aioclient_mock):
+    lidl(aioclient_mock, [])
+    points(aioclient_mock, PAGES)
+    await setup(hass, points=True)
+    state = hass.states.get("sensor.lidl_coupons_points")
+    assert state.state == "500" and state.attributes["upcoming"] == 24
+    state = hass.states.get("sensor.lidl_coupons_available_rewards")
+    assert state.state == "2"
+    assert state.attributes["rewards"][-1] == {"name": "IJs", "points": 600, "available": False}
+    assert hass.states.get(SELECT).attributes["options"] == ["Prei (40)", "Prei (40) R3"]
+    assert exchanges(aioclient_mock) == []
+
+
+async def test_exchange_once(hass, aioclient_mock):
+    lidl(aioclient_mock, [])
+    points(aioclient_mock, PAGES)
+    aioclient_mock.post(f"{EXCHANGE}R1?storeId=NL0001")
+    entry = await setup(hass, points=True)
+    assert hass.states.get(EXCHANGE_BUTTON).state == "unavailable"
+    await choose(hass)
+    assert exchanges(aioclient_mock) == []  # choosing costs nothing
+    results = await asyncio.gather(
+        *(entry.runtime_data.async_exchange() for _ in range(2)), return_exceptions=True)
+    assert [type(r).__name__ for r in results] == ["NoneType", "HomeAssistantError"]
+    assert len(exchanges(aioclient_mock)) == 1
+    assert hass.states.get(SELECT).state == "unknown"
+    assert hass.states.get(EXCHANGE_BUTTON).state == "unavailable"
+
+
+@pytest.mark.parametrize("change", [{"points": 50}, {"state": "NoStock"}])
+async def test_no_exchange_when_reward_changed(hass, aioclient_mock, change):
+    lidl(aioclient_mock, [])
+    points(aioclient_mock, PAGES)
+    await setup(hass, points=True)
+    await choose(hass)
+    aioclient_mock.clear_requests()
+    lidl(aioclient_mock, [])
+    points(aioclient_mock, [[{**reward("R1", "Prei", 40), **change}]])
+    with pytest.raises(HomeAssistantError) as err:
+        await press(hass)
+    assert err.value.translation_key == "reward_changed"
+    assert exchanges(aioclient_mock) == []
+
+
+@pytest.mark.parametrize(("answer", "key"), [
+    ({"status": 409}, "not_exchanged"), ({"status": 500}, "exchange_unknown"),
+    ({"exc": TimeoutError()}, "exchange_unknown")])
+async def test_failed_exchange_is_not_repeated(hass, aioclient_mock, answer, key):
+    lidl(aioclient_mock, [])
+    points(aioclient_mock, PAGES)
+    aioclient_mock.post(f"{EXCHANGE}R1?storeId=NL0001", **answer)
+    await setup(hass, points=True)
+    await choose(hass)
+    with pytest.raises(HomeAssistantError) as err:
+        await press(hass)
+    assert err.value.translation_key == key
+    assert len(exchanges(aioclient_mock)) == 1
+
+
+async def test_choice_is_forgotten(hass, aioclient_mock, freezer):
+    lidl(aioclient_mock, [])
+    points(aioclient_mock, PAGES)
+    await setup(hass, points=True)
+    await choose(hass)
+    assert hass.states.get(SELECT).state == "Prei (40)"
+    freezer.tick(601)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get(SELECT).state == "unknown"
+
+
+async def test_broken_points_do_not_stop_coupons(hass, aioclient_mock):
+    lidl(aioclient_mock, [coupon("a")])
+    aioclient_mock.get(f"{TICKETS}?yearOffset=0", status=500)
+    entry = await setup(hass, points=True)
+    assert entry.state is ConfigEntryState.LOADED
+    assert len(activations(aioclient_mock)) == 1

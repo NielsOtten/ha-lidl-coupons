@@ -3,6 +3,9 @@
     "button": {
       "activate": {
         "default": "mdi:ticket-percent"
+      },
+      "exchange": {
+        "default": "mdi:gift-open"
       }
     },
     "sensor": {
@@ -20,6 +23,12 @@
       },
       "saved_this_month": {
         "default": "mdi:piggy-bank"
+      },
+      "points": {
+        "default": "mdi:star-circle"
+      },
+      "rewards": {
+        "default": "mdi:gift"
       }
     },
     "switch": {
@@ -28,6 +37,14 @@
       },
       "receipts": {
         "default": "mdi:receipt-text-check"
+      },
+      "points": {
+        "default": "mdi:star-check"
+      }
+    },
+    "select": {
+      "reward": {
+        "default": "mdi:gift"
       }
     }
   }

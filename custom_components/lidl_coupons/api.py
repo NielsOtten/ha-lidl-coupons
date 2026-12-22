@@ -19,14 +19,19 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 import aiohttp
 
+from .const import MAX_REWARD_PAGES
+from .points import Points, Reward, read_points
+
 AUTHORIZE_URL = "https://accounts.lidl.com/connect/authorize"
 TOKEN_URL = "https://accounts.lidl.com/connect/token"
 COUPONS_URL = "https://coupons.lidlplus.com/app/api"
 SEGMENTS_URL = "https://segments.lidlplus.com/api/v1/usersegments"
 TICKETS_URL = "https://tickets.lidlplus.com/api/v3"
+POINTS_URL = "https://mypoints.lidl.com/mobile-bff/api"
 ALLOWED_HOSTS = {
     "accounts.lidl.com",
     "coupons.lidlplus.com",
+    "mypoints.lidl.com",
     "segments.lidlplus.com",
     "tickets.lidlplus.com",
 }
@@ -246,11 +251,13 @@ class LidlClient:
         ]
         return [str(item) for item in ids if item]
 
+    async def _segment_header(self) -> dict[str, str]:
+        ids = await self._segments()
+        return {"Segment-Ids": ",".join(ids)} if ids else {}
+
     async def coupons(self) -> list[dict[str, Any]]:
         """Return all coupons as one flat list."""
-        extra = {}
-        if ids := await self._segments():
-            extra["Segment-Ids"] = ",".join(ids)
+        extra = await self._segment_header()
         answer = await self._call("GET", f"{COUPONS_URL}/v4/promotionslist", **extra)
         sections = answer.get("sections") if isinstance(answer, dict) else None
         if not isinstance(sections, list):
@@ -286,3 +293,39 @@ class LidlClient:
         if not isinstance(answer, dict):
             raise LidlError("the receipt has an unknown shape")
         return answer
+
+    async def points(self, store: str) -> Points:
+        """Return the balance and all rewards."""
+        extra = await self._segment_header()
+        summary = await self._call(
+            "GET", f"{POINTS_URL}/v2/{self._country}/summary", **extra
+        )
+        items: dict[str, dict[str, Any]] = {}
+        for number in range(1, MAX_REWARD_PAGES + 1):
+            query = urlencode(
+                {
+                    "languageCode": self._language,
+                    "storeId": store,
+                    "page": number,
+                    "include": "items",
+                }
+            )
+            page = await self._call(
+                "GET",
+                f"{POINTS_URL}/v10/{self._country}/marketplace/all?{query}",
+                **extra,
+            )
+            items |= {item["id"]: item for item in page["items"]}
+            if not page["items"] or len(items) >= page["total"]:
+                break
+        return read_points(summary, page, list(items.values()))
+
+    async def exchange_reward(self, reward: Reward, store: str) -> None:
+        """Spend points on a reward. Never repeat this by itself: it costs points."""
+        await self._call(
+            "POST",
+            f"{POINTS_URL}/v2/{self._country}/exchange/{quote(reward.id, safe='')}?"
+            + urlencode({"storeId": store}),
+            **await self._segment_header(),
+            **{"Content-Type": "application/json"},
+        )

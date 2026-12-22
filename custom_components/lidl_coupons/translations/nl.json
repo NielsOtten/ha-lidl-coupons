@@ -46,6 +46,9 @@
     "button": {
       "activate": {
         "name": "Coupons activeren"
+      },
+      "exchange": {
+        "name": "Punten inwisselen voor de beloning"
       }
     },
     "sensor": {
@@ -65,6 +68,14 @@
       },
       "saved_this_month": {
         "name": "Lidl Plus-korting deze maand"
+      },
+      "points": {
+        "name": "Punten",
+        "unit_of_measurement": "punten"
+      },
+      "rewards": {
+        "name": "Beschikbare beloningen",
+        "unit_of_measurement": "beloningen"
       }
     },
     "switch": {
@@ -73,6 +84,14 @@
       },
       "receipts": {
         "name": "Kassabonnen ophalen"
+      },
+      "points": {
+        "name": "Punten ophalen"
+      }
+    },
+    "select": {
+      "reward": {
+        "name": "Beloning"
       }
     }
   },
@@ -84,6 +103,24 @@
     "receipts_problem": {
       "title": "Lidl-kassabonnen werken niet",
       "description": "De kassabonnen konden een dag lang niet worden gelezen. Lidl heeft misschien een storing of iets veranderd. De coupons staan hier los van. Kijk eerst of er een update van Lidl Coupons is."
+    },
+    "points_problem": {
+      "title": "Lidl-punten werken niet",
+      "description": "De punten konden een dag lang niet worden gelezen. Lidl heeft misschien een storing of iets veranderd. De coupons staan hier los van. Kijk eerst of er een update van Lidl Coupons is."
+    }
+  },
+  "exceptions": {
+    "no_reward": {
+      "message": "Kies eerst een beloning. Een keuze vervalt na 10 minuten."
+    },
+    "not_exchanged": {
+      "message": "Het inwisselen is niet gelukt. Er zijn geen punten afgeschreven."
+    },
+    "reward_changed": {
+      "message": "De prijs of beschikbaarheid van deze beloning is veranderd. Er zijn geen punten afgeschreven. Kies opnieuw."
+    },
+    "exchange_unknown": {
+      "message": "Het is onduidelijk of het inwisselen is gelukt. Kijk in de Lidl Plus-app voordat je het nog eens probeert."
     }
   }
 }

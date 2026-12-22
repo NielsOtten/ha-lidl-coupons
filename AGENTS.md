@@ -12,6 +12,8 @@ receipts. Unofficial. Only the Netherlands is tested; other countries are experi
 - **Only contact hosts in `ALLOWED_HOSTS`** (`api.py`), over https and without following redirects. A new host also
   goes in the privacy section of the README.
 - **Receipts stay opt-in**, and payment details, barcodes and addresses are not kept.
+- **Points stay opt-in, and are never exchanged automatically.** An exchange needs a choice and a press, checks the price
+  first, and is never retried. Only show facts from Lidl: no calculated values such as what a point is worth.
 - **Be gentle with Lidl:** stop on 401, 403 and 429, and keep the pause between activations.
 - When unsure whether a coupon can be activated, leave it alone.
 - Everything works with one click and is also usable in the user's own automations (switches, button, sensors).
@@ -20,11 +22,13 @@ receipts. Unofficial. Only the Netherlands is tested; other countries are experi
 ## Files in `custom_components/lidl_coupons/`
 
 - `api.py`: sign-in and requests. `rules.py`: which coupons can be activated. `receipts.py`: receipt parser.
+  `points.py`: balance and rewards.
 - `coordinator.py`: refresh every 6 hours, activation, receipts. A receipt problem must never stop the coupons.
   Problems that last a day become a repair message, because the tests cannot see changes at Lidl.
 - `web.py`: page with the sign-in bookmark, and the address that receives its code (both without login, so they only
   accept the random state of a running sign-in).
-- `config_flow.py`: country, sign-in and signing in again. `sensor.py`, `switch.py`, `button.py`: entities.
+- `config_flow.py`: country, sign-in and signing in again. `sensor.py`, `switch.py`, `button.py`,
+  `select.py`: entities.
 - Texts: keep `strings.json` and `translations/en.json` the same, and update `translations/nl.json` too.
 
 ## What we know about the Lidl interface
@@ -39,6 +43,8 @@ receipts. Unofficial. Only the Netherlands is tested; other countries are experi
 - The normal answer goes to the phone app's address, which a browser cannot open. With `response_mode=form_post` Lidl
   returns the same code in a web page. The bookmark (`web.py`) reads it with a same-origin request on
   `accounts.lidl.com`. Device-code sign-in is refused (`unauthorized_client`, checked 2026-12-22).
+- Points (`mypoints.lidl.com`): the reward list is empty without `include=items`, has no names with `nl-NL` instead of
+  `nl`, and starts at page 1. The exchange request has not been confirmed with a real exchange (2026-12-22).
 - Entries made before 0.2.0 have no country; they mean NL.
 
 ## Tests

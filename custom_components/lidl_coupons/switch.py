@@ -1,4 +1,4 @@
-"""Switches: activate coupons automatically, and fetch receipts."""
+"""Switches: activate coupons automatically, and fetch receipts and points."""
 
 from typing import Any
 
@@ -6,7 +6,7 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import CONF_AUTO_ACTIVATE, CONF_RECEIPTS
+from .const import CONF_AUTO_ACTIVATE, CONF_POINTS, CONF_RECEIPTS
 from .coordinator import LidlConfigEntry
 from .entity import LidlEntity
 
@@ -18,7 +18,8 @@ async def async_setup_entry(
 ) -> None:
     """Set up the switches."""
     async_add_entities(
-        LidlSwitch(entry.runtime_data, key) for key in (CONF_AUTO_ACTIVATE, CONF_RECEIPTS)
+        LidlSwitch(entry.runtime_data, key)
+        for key in (CONF_AUTO_ACTIVATE, CONF_RECEIPTS, CONF_POINTS)
     )
 
 
@@ -35,6 +36,8 @@ class LidlSwitch(LidlEntity, SwitchEntity):
         """Return the setting."""
         if self._attr_translation_key == CONF_RECEIPTS:
             return self.coordinator.receipts_on
+        if self._attr_translation_key == CONF_POINTS:
+            return self.coordinator.points_on
         return self.coordinator.auto_activate
 
     def _save(self, value: bool) -> None:
@@ -50,9 +53,7 @@ class LidlSwitch(LidlEntity, SwitchEntity):
         await self.coordinator.async_request_refresh()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        """Turn off. Receipts already read are dropped at once."""
+        """Turn off. Receipts or points already read are dropped at once."""
         self._save(False)
-        if self._attr_translation_key == CONF_RECEIPTS and self.coordinator.data:
-            self.coordinator.data.receipts = None
-            self.coordinator.receipts_stopped()
-            self.coordinator.async_update_listeners()
+        if self._attr_translation_key != CONF_AUTO_ACTIVATE:
+            self.coordinator.stopped(self._attr_translation_key)

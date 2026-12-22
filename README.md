@@ -2,7 +2,7 @@
 
 # Lidl Coupons for Home Assistant
 
-Activates your Lidl Plus store coupons automatically, and reads your receipts if you want.
+Activates your Lidl Plus store coupons automatically. If you want, it also shows your receipts and Lidl points.
 **You never enter your Lidl password in Home Assistant.**
 
 Unofficial and not connected to Lidl. Tested in the Netherlands; other Lidl Plus countries are experimental.
@@ -47,11 +47,23 @@ The address works once. Do not share it: response headers can also contain your 
 | **Fetch receipts** | Switch, off by default |
 | **Last receipt** | Total, date, store, discount and articles |
 | **Spent this month**, **Lidl Plus savings this month** | Totals from your receipts |
+| **Fetch points** | Switch, off by default |
+| **Points** | Your balance, points on their way, and points about to expire |
+| **Available rewards** | How many you can get now, with the full list and prices in points |
+| **Reward** and **Exchange points for the reward** | Choose a reward, then press the button |
 
 Coupons for other stores, for the web shop, or that need a choice in the app are left alone.
 Articles on a receipt are only shown if they add up to the total.
 
-If Lidl changes something and coupons or receipts stop working for a day, Home Assistant shows a repair message.
+If Lidl changes something and coupons, receipts or points stop working for a day, Home Assistant shows a repair message.
+
+### Exchanging points
+
+Choosing a reward costs nothing. **Pressing the button spends your points.** Lidl then gives you a coupon that is valid
+for 14 days; if you do not use it in time, the points are gone. A choice is forgotten after 10 minutes, and nothing is
+exchanged if the price changed. The integration never exchanges points by itself.
+
+This part was built from public descriptions of the app and has not been confirmed with a real exchange yet.
 
 ## Automatic, or your own automation
 
@@ -78,9 +90,11 @@ trigger, for example to get a message when there are new coupons or a new receip
 ## Privacy
 
 - Home Assistant gets a one-time code, never your username or password.
-- It does not ask Lidl for your profile. The permission it does need covers both coupons and receipts.
-- It only contacts Lidl: `accounts.lidl.com`, and `coupons`, `segments` and `tickets.lidlplus.com`.
+- It does not ask Lidl for your profile. The permission it does need covers coupons, receipts and points.
+- It only contacts Lidl: `accounts.lidl.com`, `coupons`, `segments` and `tickets.lidlplus.com`, and
+  `mypoints.lidl.com`.
 - The sign-in token is stored unencrypted in Home Assistant and its backups, as with other integrations.
+- Receipts and points are only fetched if you turn them on. Points also need the store of your newest receipt.
 - Payment details and barcodes on receipts are not kept. Amounts go into the Home Assistant history; names of coupons
   and articles do not.
 
@@ -92,5 +106,5 @@ Lidl's terms and could get your account blocked.
 Does it work in your country, or not? Something wrong? [Open an issue](https://github.com/NielsOtten/ha-lidl-coupons/issues), but never post a callback
 address, token or receipt.
 
-Thanks to [Przemko92/home-assistant-lidlplus](https://github.com/Przemko92/home-assistant-lidlplus) and other public
+Thanks to [Przemko92/home-assistant-lidlplus](https://github.com/Przemko92/home-assistant-lidlplus) and [hakimarun/lidl-plus-api](https://github.com/hakimarun/lidl-plus-api) and other public
 projects for working out the interface. MIT licence.

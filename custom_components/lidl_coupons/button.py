@@ -1,4 +1,4 @@
-"""Button: activate all coupons now."""
+"""Buttons: activate all coupons now, and exchange points for the chosen reward."""
 
 from homeassistant.components.button import ButtonEntity
 from homeassistant.core import HomeAssistant
@@ -13,8 +13,13 @@ async def async_setup_entry(
     entry: LidlConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up the button."""
-    async_add_entities([LidlButton(entry.runtime_data, "activate")])
+    """Set up the buttons."""
+    async_add_entities(
+        [
+            LidlButton(entry.runtime_data, "activate"),
+            LidlExchangeButton(entry.runtime_data, "exchange"),
+        ]
+    )
 
 
 class LidlButton(LidlEntity, ButtonEntity):
@@ -23,3 +28,16 @@ class LidlButton(LidlEntity, ButtonEntity):
     async def async_press(self) -> None:
         """Handle the press."""
         await self.coordinator.async_activate_now()
+
+
+class LidlExchangeButton(LidlEntity, ButtonEntity):
+    """Exchange points. Only usable right after a reward was chosen."""
+
+    @property
+    def available(self) -> bool:
+        """Return whether a reward is chosen."""
+        return super().available and self.coordinator.chosen is not None
+
+    async def async_press(self) -> None:
+        """Handle the press."""
+        await self.coordinator.async_exchange()
