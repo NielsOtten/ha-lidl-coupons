@@ -45,7 +45,7 @@ receipts. Unofficial. Only the Netherlands is tested; other countries are experi
   returns the same code in a web page. The bookmark (`web.py`) reads it with a same-origin request on
   `accounts.lidl.com`. Device-code sign-in is refused (`unauthorized_client`, checked 2026-12-22).
 - Points (`mypoints.lidl.com`): the reward list is empty without `include=items`, has no names with `nl-NL` instead of
-  `nl`, and starts at page 1. The exchange request has not been confirmed with a real exchange (2026-12-22).
+  `nl`, and starts at page 1. Its order is Lidl's own *Recommended*, so keep it. The exchange request has not been confirmed with a real exchange (2026-12-22).
 - The frontend only opens an external step with an absolute address, hence `HA-Frontend-Base` in `web.py`.
 - Offers and stores are public: no token, only `Accept-Language`. Use `nl`; `nl-NL` gives English names. Worked for one
   store in each of the 30 countries (2026-12-22).

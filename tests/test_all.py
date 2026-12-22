@@ -424,7 +424,7 @@ async def test_points_and_rewards(hass, aioclient_mock):
     assert state.state == "500" and state.attributes["upcoming"] == 24
     state = hass.states.get("sensor.lidl_coupons_available_rewards")
     assert state.state == "2"
-    assert state.attributes["rewards"][-1] == {"name": "IJs", "points": 600, "available": False}
+    assert state.attributes["rewards"][0] == {"name": "IJs", "points": 600, "available": False}
     assert hass.states.get(SELECT).attributes["options"] == ["Prei (40)", "Prei (40) R3"]
     assert exchanges(aioclient_mock) == []
 

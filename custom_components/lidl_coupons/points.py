@@ -29,7 +29,7 @@ class Points:
     def options(self) -> dict[str, Reward]:
         """Return the rewards that can be chosen now, by a unique label with the price."""
         result: dict[str, Reward] = {}
-        for reward in self.rewards:
+        for reward in sorted(self.rewards, key=lambda r: (r.points, r.name)):
             if not reward.available:
                 continue
             label = f"{reward.name} ({reward.points})"
@@ -58,5 +58,5 @@ def read_points(
         upcoming=summary["upcoming"],
         expiring=page["pointsToExpire"],
         expires=page["nextExpirationDate"],
-        rewards=sorted(rewards, key=lambda r: (r.points, r.name)),
+        rewards=rewards,  # in the order of Lidl: recommended first
     )
